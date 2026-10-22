@@ -3,7 +3,26 @@ import type { StepParams } from '../../sim/buildProcess'
 import { useSim } from '../../sim/simContext'
 import { useSimStore } from '../../sim/useSimStore'
 import { useModelStore } from '../../store/useModelStore'
+import { useUiStore } from '../../store/useUiStore'
 import { TypeIcon } from '../Icon'
+
+/** Value from a formula output: read-only here, edited in the inspector tab "Logik". */
+function FormulaCell({ moduleId, name, value }: { moduleId: string; name: string; value: number }) {
+  return (
+    <button
+      type="button"
+      className="input sim-cell is-formula"
+      title={`Aus Formel ${name}`}
+      onClick={() => {
+        useModelStore.getState().select({ nodeId: moduleId })
+        useUiStore.getState().setInspectorTab('logik')
+        useUiStore.getState().setInspectorOpen(true)
+      }}
+    >
+      ƒ {Math.round(value * 1000) / 1000}
+    </button>
+  )
+}
 
 function setProperty(id: string, key: string, value: unknown) {
   const store = useModelStore.getState()
@@ -78,6 +97,9 @@ function StepRow({ step, selected }: { step: StepParams; selected: boolean }) {
         </button>
       </th>
       <td>
+        {step.time.formula ? (
+          <FormulaCell moduleId={step.moduleId} name={step.time.formula} value={step.time.value ?? 0} />
+        ) : (
         <NumberCell
           id={`${idp}-time`}
           label={`Bearbeitungszeit ${step.label} (s)`}
@@ -86,8 +108,12 @@ function StepRow({ step, selected }: { step: StepParams; selected: boolean }) {
           min={0}
           onChange={(v) => setProperty(step.moduleId, 'simZeit', v)}
         />
+        )}
       </td>
       <td>
+        {step.capacity.formula ? (
+          <FormulaCell moduleId={step.moduleId} name={step.capacity.formula} value={step.capacity.value ?? 1} />
+        ) : (
         <NumberCell
           id={`${idp}-cap`}
           label={`Kapazität ${step.label}${isBuffer ? ' (Plätze)' : ''}`}
@@ -97,8 +123,12 @@ function StepRow({ step, selected }: { step: StepParams; selected: boolean }) {
           step={1}
           onChange={(v) => setProperty(step.moduleId, 'simKapazitaet', v === undefined ? undefined : Math.max(1, Math.round(v)))}
         />
+        )}
       </td>
       <td>
+        {step.failFormula ? (
+          <FormulaCell moduleId={step.moduleId} name={step.failFormula} value={step.failChance * 100} />
+        ) : (
         <NumberCell
           id={`${idp}-fail`}
           label={`Ausfall- / Nacharbeitswahrscheinlichkeit ${step.label} (%)`}
@@ -109,6 +139,7 @@ function StepRow({ step, selected }: { step: StepParams; selected: boolean }) {
           scale={100}
           onChange={(v) => setProperty(step.moduleId, 'simAusfall', v === undefined ? undefined : Math.min(0.99, Math.max(0, v)))}
         />
+        )}
       </td>
       <td>
         <div className="sim-gw">
@@ -250,6 +281,11 @@ export function ChainSection() {
           {build.warnings.map((w) => (
             <p key={w} className="note">
               {w}
+            </p>
+          ))}
+          {build.logicErrors.map((w) => (
+            <p key={w} className="note logic-error">
+              Formel: {w}
             </p>
           ))}
         </>

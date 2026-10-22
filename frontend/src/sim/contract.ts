@@ -65,10 +65,29 @@ export interface SimOverride {
   downtimes?: Downtime[]
 }
 
+export interface SimParamChange {
+  node: string
+  key: string
+  value: number
+}
+
 export interface SimScenario {
   id: string
   label: string
   overrides?: SimOverride[]
+  /** Parameter changes for the node logic. */
+  params?: SimParamChange[]
+}
+
+/** Parameters and formulas per node; outputs with `use` set time, capacity or fail chance of the task with the same id. */
+export interface SimLogic {
+  nodes: {
+    id: string
+    alias: string
+    inputs: string[]
+    params: Record<string, number>
+    outputs: { key: string; formula: string; use?: 'time' | 'capacity' | 'failChance' }[]
+  }[]
 }
 
 export interface SimRequest {
@@ -78,6 +97,7 @@ export interface SimRequest {
   process: SimProcess
   settings: SimSettings
   scenarios: SimScenario[]
+  logic?: SimLogic
 }
 
 export interface Stat {
@@ -147,6 +167,8 @@ export interface ScenarioResult {
   notes: string[]
   warnings: string[]
   eventLog?: { t: number; part: number; task: string; event: string }[]
+  /** Output values of the node logic in this scenario, per node id. */
+  logic?: Record<string, Record<string, number>>
 }
 
 export interface SimResult {
@@ -187,7 +209,7 @@ export interface EngineInfo {
   status: 'ok'
   engine: EngineDescription
   limits: { parts: number; replications: number; tasks: number; scenarios: number; work: number }
-  features: { bpmnImport: boolean; bpmnExport: boolean; reference: boolean }
+  features: { bpmnImport: boolean; bpmnExport: boolean; reference: boolean; nodeLogic?: boolean; live?: boolean }
   server?: string
 }
 
@@ -195,4 +217,63 @@ export interface ApiErrorBody {
   code: string
   message: string
   details: { path: string; message: string }[]
+}
+
+// ── Live simulation (session that advances step by step) ──
+
+export interface LiveTaskState {
+  id: string
+  moduleId: string | null
+  label: string
+  capacity: number
+  occupied: number
+  /** Parts in service (also while paused by a downtime). */
+  working: number
+  /** Finished parts waiting for a full successor. */
+  blocked: number
+  /** Parts waiting to enter this step. */
+  queue: number
+  down: boolean
+  /** End of the current downtime, null if open-ended or none. */
+  downUntil: number | null
+  time: number
+  failChance: number
+  processed: number
+  failures: number
+  utilization: number
+}
+
+export type LiveChangeKind = 'downtime' | 'resume' | 'capacity' | 'time' | 'failChance' | 'interarrival'
+
+export interface LiveChange {
+  kind: LiveChangeKind
+  task?: string
+  value?: number
+  /** downtime: seconds, omitted = until resumed */
+  duration?: number
+}
+
+export interface LiveChangeRecord extends LiveChange {
+  t: number
+  label?: string
+}
+
+export interface LiveState {
+  id: string
+  now: number
+  arrived: number
+  completed: number
+  inSystem: number
+  entryQueue: number
+  rejected: number
+  lost: number
+  interarrival: number
+  throughputPerHour: number
+  leadTime: number | null
+  events: number
+  /** The step hit the event limit; the clock was held back. */
+  limited: boolean
+  tasks: LiveTaskState[]
+  flows: { id: string; blocked: number }[]
+  changes: LiveChangeRecord[]
 }

@@ -57,6 +57,8 @@ class _Node:
     fixed_time: float | None = None
     # finished parts waiting here for their successors (dict keeps insertion order → reproducible)
     blocked: dict[_Token, None] = field(default_factory=dict)
+    # parts in service (live runs reschedule them when a downtime starts)
+    serving: dict[_Token, None] = field(default_factory=dict)
 
     @property
     def is_virtual(self) -> bool:
@@ -110,7 +112,7 @@ class _Part:
 
 
 class _Token:
-    __slots__ = ("part", "node", "state", "targets", "full", "roots", "since", "started", "work")
+    __slots__ = ("part", "node", "state", "targets", "full", "roots", "since", "started", "work", "due")
 
     def __init__(self, part: _Part, node: str) -> None:
         self.part = part
@@ -122,6 +124,7 @@ class _Token:
         self.since = 0.0
         self.started = 0.0
         self.work = 0.0
+        self.due = 0.0  # scheduled finish; a heap entry with another time is stale
 
 
 @dataclass
@@ -334,8 +337,10 @@ class Replication:
     def _start(self, tok: _Token, node: _Node) -> None:
         tok.started = self.now
         tok.work = self._duration(node)
+        tok.due = node.finish_time(self.now, tok.work)
+        node.serving[tok] = None
         self._log(tok.part, node.id, "start")
-        self._push(node.finish_time(self.now, tok.work), _FINISH, tok)
+        self._push(tok.due, _FINISH, tok)
 
     def _block(self, tok: _Token) -> None:
         tok.state = _BLOCKED
@@ -424,6 +429,7 @@ class Replication:
     def _on_finish(self, tok: _Token) -> None:
         node = self.nodes[tok.node]
         part = tok.part
+        node.serving.pop(tok, None)
         # Work time only: a pause during a downtime is not processing.
         self.stats.busy[node.id] += tok.work
         if node.fail_chance > 0 and self.rng.random() < node.fail_chance:

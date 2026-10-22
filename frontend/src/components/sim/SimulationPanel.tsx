@@ -4,7 +4,9 @@ import { useSim } from '../../sim/simContext'
 import { useSimStore } from '../../sim/useSimStore'
 import { useModelStore } from '../../store/useModelStore'
 import { useUiStore } from '../../store/useUiStore'
+import { useLiveStore } from '../../sim/useLiveStore'
 import { ChainSection } from './ChainSection'
+import { LiveSection } from './LiveSection'
 import { ResultsSection } from './ResultsSection'
 import { ScenarioSection, SettingsSection } from './ScenarioSection'
 
@@ -72,7 +74,7 @@ function RunBar() {
         type="button"
         className="btn btn--primary sim-run__button"
         disabled={blocked || offline || running}
-        onClick={() => build.process && void run(org.id, schemaVersion, build.process, assumed, `${org.name}: ${build.steps.length} Schritte`)}
+        onClick={() => build.process && void run(org.id, schemaVersion, build.process, assumed, `${org.name}: ${build.steps.length} Schritte`, build.logic)}
         title={reason || 'Simulation starten'}
       >
         {running ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
@@ -102,10 +104,14 @@ export function SimulationPanel() {
   const check = useSimStore((s) => s.checkEngine)
   const open = useUiStore((s) => s.inspectorOpen)
   const setOpen = useUiStore((s) => s.setInspectorOpen)
+  const mode = useLiveStore((s) => s.mode)
+  const setMode = useLiveStore((s) => s.setMode)
 
   useEffect(() => {
     if (engine === 'unknown') void check()
   }, [engine, check])
+  // Leaving the simulation view pauses a running live session.
+  useEffect(() => () => useLiveStore.getState().pause(), [])
 
   return (
     <aside className={`panel panel--right panel--sim${open ? ' is-open' : ''}`} aria-label="Simulation">
@@ -121,15 +127,32 @@ export function SimulationPanel() {
             </div>
           </div>
           <div style={{ fontSize: 16, fontWeight: 650 }}>Simulation</div>
+          <div className="segmented sim-mode" role="group" aria-label="Art der Simulation">
+            <button type="button" aria-pressed={mode === 'batch'} onClick={() => setMode('batch')}>
+              Auswertung
+            </button>
+            <button type="button" aria-pressed={mode === 'live'} onClick={() => setMode('live')}>
+              Live
+            </button>
+          </div>
           <OfflineHint />
         </div>
-        <ChainSection />
-        <SettingsSection />
-        <ScenarioSection />
-        <section className="inspector__section">
-          <RunBar />
-        </section>
-        <ResultsSection />
+        {mode === 'live' ? (
+          <>
+            <LiveSection />
+            <ChainSection />
+          </>
+        ) : (
+          <>
+            <ChainSection />
+            <SettingsSection />
+            <ScenarioSection />
+            <section className="inspector__section">
+              <RunBar />
+            </section>
+            <ResultsSection />
+          </>
+        )}
       </div>
     </aside>
   )

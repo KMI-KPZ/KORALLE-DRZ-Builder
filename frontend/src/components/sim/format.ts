@@ -36,3 +36,13 @@ export function utilLevel(u: number): 'low' | 'mid' | 'high' {
   if (u >= 0.7) return 'mid'
   return 'low'
 }
+
+/** Simulated time as "Tag 2 · 03:15:20". */
+export function fmtClock(seconds: number): string {
+  const s = Math.floor(seconds)
+  const day = Math.floor(s / 86400)
+  const hh = String(Math.floor((s % 86400) / 3600)).padStart(2, '0')
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
+  const ss = String(s % 60).padStart(2, '0')
+  return `${day > 0 ? `Tag ${day + 1} · ` : ''}${hh}:${mm}:${ss}`
+}

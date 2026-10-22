@@ -4,7 +4,7 @@ from __future__ import annotations
 
 CONTRACT = "koralle.sim/v1"
 ENGINE_NAME = "koralle-sim"
-ENGINE_VERSION = "0.1.0"
+ENGINE_VERSION = "0.2.0"
 ENGINE_MODEL = (
     "Event-driven discrete simulation following the task model of KORALLE-bpmn-graph-sim "
     "(time, variance, capacity, fail_chance, gateway_type)."

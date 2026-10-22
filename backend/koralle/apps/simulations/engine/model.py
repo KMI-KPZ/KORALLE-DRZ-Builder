@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from .constants import DEFAULT_JOIN, DEFAULT_SPLIT
 
@@ -80,6 +81,8 @@ class Scenario:
     id: str
     label: str
     overrides: tuple[Override, ...] = ()
+    # Parameter changes for the node logic: (node, key, value).
+    params: tuple[tuple[str, str, float], ...] = ()
 
     def apply(self, graph: ProcessGraph) -> ProcessGraph:
         if not self.overrides:
@@ -106,3 +109,5 @@ class SimulationRequest:
     scenarios: tuple[Scenario, ...]
     label: str = ""
     model_ref: dict[str, object] = field(default_factory=dict)
+    # Node logic (`logic.Logic`); typed loosely to keep this module free of the formula code.
+    logic: Any = None

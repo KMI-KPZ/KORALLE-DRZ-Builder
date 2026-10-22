@@ -20,6 +20,7 @@ import { absolutePosition, groupAt, nodeSize, type AppNode } from '../store/flow
 import { DRZ_EDGE_PREFIX, useModelStore } from '../store/useModelStore'
 import { useUiStore } from '../store/useUiStore'
 import { useSim } from '../sim/simContext'
+import { useLiveStore } from '../sim/useLiveStore'
 import { AnalysisBar } from './AnalysisBar'
 import { hitColor } from './analysisColors'
 import { DND_DRZ_KIND, DND_TYPE } from './dnd'
@@ -58,6 +59,7 @@ export function Canvas() {
   const hoveredEdgeId = useUiStore((s) => s.hoveredEdgeId)
   const simView = useModelStore((s) => s.view === 'simulation')
   const sim = useSim()
+  const live = useLiveStore((s) => (s.mode === 'live' ? s.state : null))
   const condensed = useCondensedGroups()
   const region = useUiStore((s) => s.region)
   const infoInOverview = useModelStore((s) => s.infoInOverview)
@@ -149,7 +151,9 @@ export function Canvas() {
     // Mean waiting time per part on the flow (fertig, aber der Folgeschritt ist voll).
     const blocked = new Map<string, number>()
     const parts = Math.max(1, sim.scenario?.kpis.completed.mean ?? 1)
-    if (simView) for (const f of sim.scenario?.flows ?? []) if (f.blockedTime / parts >= 1) blocked.set(f.id, f.blockedTime / parts)
+    const liveFlows = new Map((live?.flows ?? []).map((f) => [f.id, f.blocked]))
+    if (simView && !live) for (const f of sim.scenario?.flows ?? []) if (f.blockedTime / parts >= 1) blocked.set(f.id, f.blockedTime / parts)
+    if (simView && live) for (const [id, n] of liveFlows) if (n > 0) blocked.set(id, n)
 
     // Focus: bundles that do not touch the selected module fade like single edges.
     if (inRegion)
@@ -183,7 +187,9 @@ export function Canvas() {
               : analysis !== null && !pathEdges.has(e.id),
           showLabel: simView ? blocked.has(e.id) : showLabels,
           hovered: hoveredEdgeId === e.id,
-          ...(simView && blocked.has(e.id) ? { label: `Ø ${fmtDuration(blocked.get(e.id)!)} Warten`, messages: undefined } : {}),
+          ...(simView && blocked.has(e.id)
+            ? { label: live ? `${blocked.get(e.id)} gestaut` : `Ø ${fmtDuration(blocked.get(e.id)!)} Warten`, messages: undefined }
+            : {}),
         },
       }
       result.push(flowEdge)
@@ -206,7 +212,7 @@ export function Canvas() {
       }
     }
     return result
-  }, [edges, edgeLayers, analysis, showLabels, hoveredEdgeId, showDrzLinks, nodes, simView, sim, representative, infoInOverview, categoryLayers, focus, selectedKey, inRegion, outside])
+  }, [edges, edgeLayers, analysis, showLabels, hoveredEdgeId, showDrzLinks, nodes, simView, sim, live, representative, infoInOverview, categoryLayers, focus, selectedKey, inRegion, outside])
 
   // Entering the simulation view zooms to the simulated chain.
   const chainKey = simView ? [...sim.build.stepIds].sort().join('|') : ''

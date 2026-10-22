@@ -8,6 +8,8 @@ import type { ModuleData } from '../../model/types'
 import { graphOf, type AppNode } from '../../store/flow'
 import { useModelStore } from '../../store/useModelStore'
 import { useUiStore, type InspectorTab } from '../../store/useUiStore'
+import { logicOf } from '../../model/logic'
+import { LogicEditor } from './LogicEditor'
 import { hitColor } from '../analysisColors'
 import { useDerived } from '../derivedContext'
 import { TypeIcon } from '../Icon'
@@ -28,6 +30,8 @@ export function NodeInspector({ node }: { node: AppNode }) {
   if (!isGroup && !isDrz) {
     tabs.push({ id: 'eigenschaften', label: 'Details' })
     if (type.hasGroessen) tabs.push({ id: 'groessen', label: 'Größen', count: String(node.data.groessen.length) })
+    const logic = logicOf(node)
+    tabs.push({ id: 'logik', label: 'Logik', count: String(logic.params.length + logic.outputs.length) })
     if (type.drzAssignable) {
       const s = derived.drzSummary.get(node.id)
       tabs.push({ id: 'drz', label: 'DRZ', count: s ? `${s.ready}/${s.total}` : '0' })
@@ -60,6 +64,7 @@ export function NodeInspector({ node }: { node: AppNode }) {
         <>
           {activeTab === 'eigenschaften' && <GeneralDetails node={node} type={type} />}
           {activeTab === 'groessen' && <GroessenEditor nodeId={node.id} groessen={node.data.groessen} />}
+          {activeTab === 'logik' && <LogicEditor node={node} />}
           {activeTab === 'drz' && <DrzAssignments node={node} />}
           {activeTab === 'verbindungen' && <Connections nodeId={node.id} />}
         </>

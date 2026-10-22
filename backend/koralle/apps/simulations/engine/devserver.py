@@ -15,6 +15,11 @@ Endpoints (organisation-scoped like the rest of the API):
     GET  /api/organizations/{org}/simulations/{id}/
     POST /api/organizations/{org}/simulations/bpmn/export/  {"process": …, "name": …} → BPMN XML
     POST /api/organizations/{org}/simulations/bpmn/import/  BPMN XML → {"process": …, "warnings": …}
+    POST /api/organizations/{org}/simulations/live/              request → live session (state)
+    GET  /api/organizations/{org}/simulations/live/{id}/         state
+    POST /api/organizations/{org}/simulations/live/{id}/advance/ {"until": s} → state
+    POST /api/organizations/{org}/simulations/live/{id}/changes/ {"kind", "task", …} → state
+    DELETE /api/organizations/{org}/simulations/live/{id}/
 
 There is no authentication. Do not expose it beyond a development machine
 or a closed network.
@@ -38,6 +43,7 @@ from .bpmn import read_bpmn, write_bpmn
 from .constants import CONTRACT, MAX_PARTS, MAX_REPLICATIONS, MAX_SCENARIOS, MAX_TASKS, MAX_WORK
 from .contract import engine_info, parse_process, run
 from .errors import BpmnError, ContractError, LimitError
+from .live import create_session, delete_session, get_session
 
 MAX_BODY = 8 * 1024 * 1024
 MAX_RUNS_PER_ORG = 50
@@ -94,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
         elif origin in self.allowed_origins:
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
 
     def _send(self, status: int, body: bytes, content_type: str, extra: dict[str, str] | None = None) -> None:
@@ -158,6 +164,8 @@ class Handler(BaseHTTPRequestHandler):
                     "features": {
                         "bpmnImport": True,
                         "bpmnExport": True,
+                        "nodeLogic": True,
+                        "live": True,
                         "reference": reference.available() is not None,
                     },
                     "server": "devserver",
@@ -170,6 +178,15 @@ class Handler(BaseHTTPRequestHandler):
                 runs = list(_runs.get(m["org"], {}).values())
             self._json(HTTPStatus.OK, {"results": [_summary(r) for r in reversed(runs)]})
             return
+        m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/live/(?P<id>[0-9a-f-]{{36}})/?", path)
+        if m:
+            session = get_session(m["id"], m["org"])
+            if session is None:
+                self._error(HTTPStatus.NOT_FOUND, "not_found", "Live-Simulation nicht gefunden oder abgelaufen.")
+                return
+            with session.lock:
+                self._json(HTTPStatus.OK, session.snapshot())
+            return
         m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/(?P<id>[0-9a-f-]{{36}})/?", path)
         if m:
             with _lock:
@@ -181,8 +198,24 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._error(HTTPStatus.NOT_FOUND, "not_found", f"Unbekannter Pfad {path}")
 
+    def do_DELETE(self) -> None:  # noqa: N802
+        path = self.path.split("?", 1)[0]
+        m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/live/(?P<id>[0-9a-f-]{{36}})/?", path)
+        if m and delete_session(m["id"], m["org"]):
+            self._send(HTTPStatus.NO_CONTENT, b"", "text/plain")
+            return
+        self._error(HTTPStatus.NOT_FOUND, "not_found", f"Unbekannter Pfad {path}")
+
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
+        m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/live/?", path)
+        if m:
+            self._create_live(m["org"])
+            return
+        m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/live/(?P<id>[0-9a-f-]{{36}})/(?P<op>advance|changes)/?", path)
+        if m:
+            self._live_op(m["org"], m["id"], m["op"])
+            return
         m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/?", path)
         if m:
             self._create_run(m["org"])
@@ -223,6 +256,41 @@ class Handler(BaseHTTPRequestHandler):
         run_obj.update({"status": "succeeded", "finishedAt": _now(), "result": result})
         _store(org, run_obj)
         self._json(HTTPStatus.CREATED, run_obj)
+
+    def _create_live(self, org: str) -> None:
+        payload = self._json_body()
+        if payload is _FAILED:
+            return
+        try:
+            session = create_session(payload, org)
+        except ContractError as exc:
+            self._error(HTTPStatus.BAD_REQUEST, exc.code, exc.message, [d.to_dict() for d in exc.details])
+            return
+        with session.lock:
+            self._json(HTTPStatus.CREATED, session.snapshot())
+
+    def _live_op(self, org: str, session_id: str, op: str) -> None:
+        payload = self._json_body()
+        if payload is _FAILED:
+            return
+        session = get_session(session_id, org)
+        if session is None:
+            self._error(HTTPStatus.NOT_FOUND, "not_found", "Live-Simulation nicht gefunden oder abgelaufen.")
+            return
+        try:
+            with session.lock:
+                if op == "advance":
+                    until = payload.get("until") if isinstance(payload, dict) else None
+                    if isinstance(until, bool) or not isinstance(until, (int, float)):
+                        raise ContractError("Ungültige Anfrage", [])
+                    session.advance(float(until))
+                else:
+                    session.apply(payload)
+                state = session.snapshot()
+        except ContractError as exc:
+            self._error(HTTPStatus.BAD_REQUEST, exc.code, exc.message, [d.to_dict() for d in exc.details])
+            return
+        self._json(HTTPStatus.OK, state)
 
     def _export_bpmn(self) -> None:
         payload = self._json_body()

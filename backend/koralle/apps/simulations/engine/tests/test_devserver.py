@@ -87,6 +87,25 @@ class DevServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(json.loads(out)["process"]["tasks"]), 2)
 
+    def test_live_session(self) -> None:
+        base = "/api/organizations/x/simulations/live/"
+        status, _, body = self.call("POST", base, request(chain(10, 20), interarrival=30))
+        self.assertEqual(status, 201)
+        sid = json.loads(body)["id"]
+        status, _, body = self.call("POST", f"{base}{sid}/advance/", {"until": 600})
+        self.assertEqual(json.loads(body)["now"], 600)
+        status, _, body = self.call("POST", f"{base}{sid}/changes/", {"kind": "downtime", "task": "t1", "duration": 60})
+        self.assertEqual(status, 200)
+        self.assertTrue(next(t for t in json.loads(body)["tasks"] if t["id"] == "t1")["down"])
+        status, _, _ = self.call("POST", f"{base}{sid}/changes/", {"kind": "capacity", "task": "nope", "value": 1})
+        self.assertEqual(status, 400)
+        status, _, _ = self.call("GET", f"/api/organizations/other/simulations/live/{sid}/")
+        self.assertEqual(status, 404)
+        status, _, _ = self.call("DELETE", f"{base}{sid}/")
+        self.assertEqual(status, 204)
+        status, _, _ = self.call("GET", f"{base}{sid}/")
+        self.assertEqual(status, 404)
+
     def test_preflight(self) -> None:
         status, headers, _ = self.call("OPTIONS", "/api/organizations/x/simulations/")
         self.assertEqual(status, 204)

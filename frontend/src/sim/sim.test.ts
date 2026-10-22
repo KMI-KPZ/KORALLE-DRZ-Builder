@@ -102,3 +102,44 @@ describe('toScenarios', () => {
     ])
   })
 })
+
+describe('node logic in the simulation', () => {
+  it('takes time from a formula output and sends the logic', () => {
+    const model = createMagnaModel()
+    model.nodes.find((n) => n.id === 'p-lack')!.data.properties.logik = {
+      params: [{ key: 'los', value: 50 }],
+      outputs: [{ key: 'zeit', formula: '600 / los + 78', use: 'time' }],
+    }
+    const build = buildProcess(model, OPTS)
+    const lack = build.steps.find((s) => s.moduleId === 'p-lack')!
+    expect(lack.time).toEqual({ value: 90, assumed: false, formula: 'LACK.zeit' })
+    expect(lack.missing).not.toContain('Bearbeitungszeit')
+    expect(build.logic?.nodes.map((n) => n.id)).toEqual(['p-lack'])
+    expect(build.process).not.toBeNull()
+  })
+
+  it('blocks the run on formula errors', () => {
+    const model = createMagnaModel()
+    model.nodes.find((n) => n.id === 'p-lack')!.data.properties.logik = { params: [], outputs: [{ key: 'zeit', formula: '1 / 0', use: 'time' }] }
+    const build = buildProcess(model, OPTS)
+    expect(build.logicErrors[0]).toContain('Division durch 0')
+    expect(build.process).toBeNull()
+  })
+
+  it('turns parameter changes into scenario params', () => {
+    const [, s] = toScenarios(
+      [{ id: 's', label: 'Los', changes: [{ id: 'c', moduleId: 'p-lack', kind: 'param', key: 'los', value: 100 }, { id: 'd', moduleId: 'p-lack', kind: 'param', key: 'nope', value: 1 }] }],
+      new Set(),
+      new Set(['p-lack.los']),
+    )
+    expect(s.params).toEqual([{ node: 'p-lack', key: 'los', value: 100 }])
+  })
+})
+
+describe('live clock', () => {
+  it('formats simulated time with days', async () => {
+    const { fmtClock } = await import('../components/sim/format')
+    expect(fmtClock(3725)).toBe('01:02:05')
+    expect(fmtClock(86400 + 60)).toBe('Tag 2 · 00:01:00')
+  })
+})

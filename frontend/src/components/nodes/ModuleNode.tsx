@@ -1,5 +1,5 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
-import { Boxes, Zap } from 'lucide-react'
+import { Boxes, Play, Square, Zap } from 'lucide-react'
 import { memo, type CSSProperties } from 'react'
 import { findModuleType } from '../../model/catalog'
 import { findDrzKind } from '../../model/drzCatalog'
@@ -9,8 +9,10 @@ import { useModelStore } from '../../store/useModelStore'
 import { hitColor, hitInk } from '../analysisColors'
 import { useDerived } from '../derivedContext'
 import { TypeIcon } from '../Icon'
+import type { LiveTaskState } from '../../sim/contract'
 import { useSim } from '../../sim/simContext'
-import { fmtPercent, utilLevel } from '../sim/format'
+import { useLiveStore, useLiveTask } from '../../sim/useLiveStore'
+import { fmtClock, fmtPercent, utilLevel } from '../sim/format'
 
 function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
   const type = findModuleType(data.typeId)
@@ -99,9 +101,46 @@ function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
   )
 }
 
+/** Current occupancy of a step during a live simulation, with a quick stop / resume. */
+function LiveOverlay({ task }: { task: LiveTaskState }) {
+  const change = useLiveStore((s) => s.change)
+  const fill = task.capacity > 0 ? task.occupied / task.capacity : 0
+  const level = task.down ? 'down' : task.blocked > 0 ? 'high' : fill >= 1 ? 'mid' : 'low'
+  return (
+    <div className="sim-node">
+      <span className="sim-node__bar" aria-hidden="true">
+        <span className="sim-util__fill" data-level={level} style={{ width: `${Math.min(100, fill * 100)}%` }} />
+      </span>
+      <span className="sim-node__text" title="belegte Plätze / Kapazität">
+        {task.occupied}/{task.capacity}
+      </span>
+      {task.queue > 0 && <span className="chip" title="Teile, die auf einen freien Platz warten">{task.queue} warten</span>}
+      {task.blocked > 0 && <span className="chip chip--blocked" title="fertig, aber der Folgeschritt ist voll">{task.blocked} gestaut</span>}
+      {task.down && <span className="chip chip--down">Stillstand{task.downUntil !== null ? ` bis ${fmtClock(task.downUntil)}` : ''}</span>}
+      <button
+        type="button"
+        className="btn btn--small btn--ghost nodrag live-toggle"
+        title={task.down ? 'Stillstand beenden' : 'Stillstand bis auf Weiteres'}
+        onClick={(e) => {
+          e.stopPropagation()
+          void change(task.down ? { kind: 'resume', task: task.id } : { kind: 'downtime', task: task.id })
+        }}
+      >
+        {task.down ? <Play size={12} /> : <Square size={11} />}
+      </button>
+    </div>
+  )
+}
+
 /** Utilization and back-pressure of a step in the simulation view, or its parameters before a run. */
 function SimOverlay({ id }: { id: string }) {
   const sim = useSim()
+  const live = useLiveTask(id)
+  if (live) return <LiveOverlay task={live} />
+  return <BatchOverlay id={id} sim={sim} />
+}
+
+function BatchOverlay({ id, sim }: { id: string; sim: ReturnType<typeof useSim> }) {
   const t = sim.taskById.get(id)
   const step = sim.build.steps.find((s) => s.moduleId === id)
   if (!t) {

@@ -10,7 +10,7 @@ import type { Criticality, DependencyData, Groesse, KoralleModel, ModelEdge, Mod
  * backend can store them 1:1 in JSONB columns.
  */
 export const KORALLE_VOCAB = 'urn:koralle:vocab:'
-export const SCHEMA_VERSION = '0.3.0'
+export const SCHEMA_VERSION = '0.4.0'
 
 export const JSONLD_CONTEXT = {
   '@vocab': KORALLE_VOCAB,
@@ -245,6 +245,11 @@ const MIGRATIONS: Migration[] = [
         return { ...n, data: { ...n.data, properties: { ...n.data.properties, simZeit: t * 60 } } }
       }),
     }),
+  },
+  {
+    // Node logic (`properties.logik`: parameters and formula outputs) is new and optional; nothing to convert.
+    to: '0.4.0',
+    run: (model) => model,
   },
 ]
 

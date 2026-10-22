@@ -200,6 +200,16 @@ describe('JSON-LD', () => {
     expect(current.nodes.find((n) => n.id === 'p-montage')!.data.properties.simZeit).toBe(90)
   })
 
+  it('keeps node logic through JSON-LD and migrates 0.3.0 models unchanged', () => {
+    const model = createMagnaModel()
+    model.schemaVersion = '0.3.0'
+    const logik = { params: [{ key: 'los', value: 50 }], outputs: [{ key: 'zeit', formula: '600 / los + 78', use: 'time' }] }
+    model.nodes.find((n) => n.id === 'p-lack')!.data.properties.logik = logik
+    const back = fromJsonLd(JSON.parse(JSON.stringify(toJsonLd(model))))
+    expect(back.schemaVersion).toBe(SCHEMA_VERSION)
+    expect(back.nodes.find((n) => n.id === 'p-lack')!.data.properties.logik).toEqual(logik)
+  })
+
   it('keeps collapsed groups and their expanded size', () => {
     const model = createMagnaModel()
     const back = fromJsonLd(JSON.parse(JSON.stringify(toJsonLd(model))))

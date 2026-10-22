@@ -1,8 +1,10 @@
 import { Plus, Trash2, X } from 'lucide-react'
+import { useShallow } from 'zustand/react/shallow'
 import { useSim } from '../../sim/simContext'
 import { CHANGE_LABELS, useSimStore, type ChangeDraft, type ChangeKind, type ScenarioDraft } from '../../sim/useSimStore'
+import { useModelStore } from '../../store/useModelStore'
 
-function NumberField({
+export function NumberField({
   id,
   label,
   unit,
@@ -96,16 +98,31 @@ export function SettingsSection() {
   )
 }
 
-const KINDS: ChangeKind[] = ['downtime', 'time', 'capacity', 'failChance']
+const KINDS: ChangeKind[] = ['downtime', 'time', 'capacity', 'failChance', 'param']
 
 function ChangeRow({ scenario, change }: { scenario: ScenarioDraft; change: ChangeDraft }) {
   const { build } = useSim()
   const update = useSimStore((s) => s.updateChange)
   const remove = useSimStore((s) => s.removeChange)
+  const labels = useModelStore(useShallow((s) => Object.fromEntries(s.nodes.map((n) => [n.id, n.data.label]))))
   const set = (patch: Partial<ChangeDraft>) => update(scenario.id, change.id, patch)
   const idp = `chg-${change.id}`
-  const inChain = build.stepIds.has(change.moduleId)
   const step = build.steps.find((s) => s.moduleId === change.moduleId)
+  // Parameter changes may target any module with logic parameters, also outside the chain.
+  const paramNodes = (build.logic?.nodes ?? []).filter((n) => Object.keys(n.params).length > 0)
+  const paramNode = paramNodes.find((n) => n.id === change.moduleId)
+  const isParam = change.kind === 'param'
+  const inChain = isParam ? paramNode !== undefined && change.key !== undefined && change.key in paramNode.params : build.stepIds.has(change.moduleId)
+  const kinds = paramNodes.length > 0 ? KINDS : KINDS.filter((k) => k !== 'param')
+  const setKind = (kind: ChangeKind) => {
+    if (kind === 'param') {
+      const n = paramNodes.find((x) => x.id === change.moduleId) ?? paramNodes[0]
+      const key = Object.keys(n.params)[0]
+      set({ kind, moduleId: n.id, key, value: n.params[key] })
+    } else if (isParam && !build.stepIds.has(change.moduleId)) {
+      set({ kind, moduleId: build.steps[0]?.moduleId ?? change.moduleId, key: undefined })
+    } else set({ kind, key: undefined })
+  }
 
   return (
     <div className={`sim-change${inChain ? '' : ' is-invalid'}`}>
@@ -117,14 +134,20 @@ function ChangeRow({ scenario, change }: { scenario: ScenarioDraft; change: Chan
           onChange={(e) => set({ moduleId: e.target.value })}
         >
           {!inChain && <option value={change.moduleId}>(nicht in der Kette)</option>}
-          {build.steps.map((s) => (
-            <option key={s.moduleId} value={s.moduleId}>
-              {s.label}
-            </option>
-          ))}
+          {isParam
+            ? paramNodes.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {labels[n.id] ?? n.alias}
+                </option>
+              ))
+            : build.steps.map((s) => (
+                <option key={s.moduleId} value={s.moduleId}>
+                  {s.label}
+                </option>
+              ))}
         </select>
-        <select className="select" aria-label="Art der Änderung" value={change.kind} onChange={(e) => set({ kind: e.target.value as ChangeKind })}>
-          {KINDS.map((k) => (
+        <select className="select" aria-label="Art der Änderung" value={change.kind} onChange={(e) => setKind(e.target.value as ChangeKind)}>
+          {kinds.map((k) => (
             <option key={k} value={k}>
               {CHANGE_LABELS[k]}
             </option>
@@ -153,6 +176,31 @@ function ChangeRow({ scenario, change }: { scenario: ScenarioDraft; change: Chan
             step={1}
             onChange={(v) => set({ value: v })}
           />
+        )}
+        {isParam && paramNode && (
+          <>
+            <label className="field" htmlFor={`${idp}-key`}>
+              <span className="field__label">Parameter</span>
+              <select
+                id={`${idp}-key`}
+                className="select"
+                value={change.key ?? ''}
+                onChange={(e) => set({ key: e.target.value, value: paramNode.params[e.target.value] })}
+              >
+                {Object.keys(paramNode.params).map((k) => (
+                  <option key={k} value={k}>
+                    {paramNode.alias}.{k}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <NumberField
+              id={`${idp}-param`}
+              label={`Wert (bisher ${change.key !== undefined ? paramNode.params[change.key] : '–'})`}
+              value={change.value}
+              onChange={(v) => set({ value: v })}
+            />
+          </>
         )}
         {change.kind === 'failChance' && (
           <NumberField

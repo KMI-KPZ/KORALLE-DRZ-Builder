@@ -18,6 +18,7 @@ from collections import defaultdict, deque
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
+from .constants import ENGINE_VERSION
 from .errors import BpmnError
 
 BPMN_NS = "http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -326,7 +327,7 @@ def write_bpmn(process: dict[str, Any], name: str = "KORALLE Prozesskette") -> s
         '<?xml version="1.0" encoding="UTF-8"?>',
         f'<bpmn:definitions xmlns:bpmn="{BPMN_NS}" xmlns:bpmndi="{BPMNDI_NS}" xmlns:dc="{DC_NS}" xmlns:di="{DI_NS}" '
         'id="Definitions_koralle" targetNamespace="urn:koralle:bpmn" '
-        'exporter="KORALLE koralle-sim" exporterVersion="0.1.0">',
+        f'exporter="KORALLE koralle-sim" exporterVersion="{ENGINE_VERSION}">',
         f'  <bpmn:process id={attr(proc_id)} name={attr(name)} isExecutable="false">',
     ]
     out_by: dict[str, list[str]] = defaultdict(list)

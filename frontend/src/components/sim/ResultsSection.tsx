@@ -59,6 +59,50 @@ function perPart(s: ScenarioResult, key: KpiName): Stat {
   return { mean: v.mean / n, std: 0, min: v.min / n, max: v.max / n, p05: v.p05 / n, p95: v.p95 / n }
 }
 
+/** Formula outputs per scenario (computed by the engine). */
+function LogicTable({ scenarios, aliases }: { scenarios: ScenarioResult[]; aliases: Map<string, string> }) {
+  const rows: { node: string; key: string }[] = []
+  for (const [node, values] of Object.entries(scenarios[0]?.logic ?? {})) for (const key of Object.keys(values)) rows.push({ node, key })
+  if (rows.length === 0) return null
+  const fmt = (v: number | undefined) => (v === undefined ? '–' : v.toLocaleString('de-DE', { maximumFractionDigits: 3 }))
+  return (
+    <div className="sim-table-wrap">
+      <table className="sim-table sim-table--kpi">
+        <thead>
+          <tr>
+            <th scope="col">Formel</th>
+            {scenarios.map((s) => (
+              <th key={s.id} scope="col" title={s.label}>
+                {s.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ node, key }) => {
+            const base = scenarios[0].logic?.[node]?.[key]
+            return (
+              <tr key={`${node}.${key}`}>
+                <th scope="row" className="logic-value">
+                  {aliases.get(node) ?? node}.{key}
+                </th>
+                {scenarios.map((s, i) => {
+                  const v = s.logic?.[node]?.[key]
+                  return (
+                    <td key={s.id} className={i > 0 && v !== base ? 'is-changed' : undefined}>
+                      <span className="sim-kpi__value">{fmt(v)}</span>
+                    </td>
+                  )
+                })}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 function KpiTable({ scenarios }: { scenarios: ScenarioResult[] }) {
   const base = scenarios[0]
   return (
@@ -256,6 +300,7 @@ export function ResultsSection() {
       )}
 
       <KpiTable scenarios={result.scenarios} />
+      <LogicTable scenarios={result.scenarios} aliases={new Map(entry.request.logic?.nodes.map((n) => [n.id, n.alias]) ?? [])} />
 
       {result.scenarios.length > 1 && (
         <div className="segmented sim-scenario-switch" role="group" aria-label="Szenario auf der Canvas">

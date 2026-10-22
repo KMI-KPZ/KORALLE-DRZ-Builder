@@ -1,4 +1,4 @@
-import type { ApiErrorBody, EngineInfo, SimProcess, SimRequest, SimRun } from './contract'
+import type { ApiErrorBody, EngineInfo, LiveChange, LiveState, SimProcess, SimRequest, SimRun } from './contract'
 
 /**
  * HTTP client for the simulation endpoints of the backend.
@@ -92,6 +92,44 @@ export const simulationClient = {
       throw new SimulationApiError(500, run.error, 'Der Lauf ist fehlgeschlagen.')
     }
     return run
+  },
+
+  live: {
+    base: (org: string) => `/api/organizations/${encodeURIComponent(org)}/simulations/live/`,
+    async create(org: string, request: SimRequest): Promise<LiveState> {
+      return json<LiveState>(
+        await call(simulationClient.live.base(org), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request),
+        }),
+      )
+    },
+    async advance(org: string, id: string, until: number): Promise<LiveState> {
+      return json<LiveState>(
+        await call(`${simulationClient.live.base(org)}${id}/advance/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ until }),
+        }),
+      )
+    },
+    async change(org: string, id: string, change: LiveChange): Promise<LiveState> {
+      return json<LiveState>(
+        await call(`${simulationClient.live.base(org)}${id}/changes/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(change),
+        }),
+      )
+    },
+    async remove(org: string, id: string): Promise<void> {
+      try {
+        await call(`${simulationClient.live.base(org)}${id}/`, { method: 'DELETE' })
+      } catch {
+        // An expired session is gone anyway.
+      }
+    },
   },
 
   async exportBpmn(org: string, process: SimProcess, name: string): Promise<Blob> {

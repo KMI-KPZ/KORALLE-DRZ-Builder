@@ -1,7 +1,8 @@
 import { findModuleType } from '../model/catalog'
 import { SIMULATABLE_TYPES } from '../model/drzCatalog'
+import { aliasOf, evaluateLogic, logicOf, logicRequest } from '../model/logic'
 import type { KoralleModel, ModelEdge, ModelNode } from '../model/types'
-import type { Join, SimFlow, SimProcess, Split } from './contract'
+import type { Join, SimFlow, SimLogic, SimProcess, Split } from './contract'
 
 /**
  * Derives the simulated process chain from the Baukasten.
@@ -32,6 +33,8 @@ export interface Param<T> {
   value: T | undefined
   /** Value from the assumptions, not from the model. */
   assumed: boolean
+  /** Value comes from a formula output (`ALIAS.key`); the engine recalculates it per scenario. */
+  formula?: string
 }
 
 export interface StepParams {
@@ -42,6 +45,8 @@ export interface StepParams {
   variance: number
   capacity: Param<number>
   failChance: number
+  /** Fail chance comes from this formula output. */
+  failFormula?: string
   split: Split
   join: Join
   outgoing: number
@@ -63,7 +68,11 @@ export interface ProcessBuild {
   missingCount: number
   assumedCount: number
   warnings: string[]
-  /** null if nothing can be simulated (no chain, or values missing without assumptions). */
+  /** Formula errors; a run is not possible while there are any. */
+  logicErrors: string[]
+  /** Node logic for the request (all modules with parameters or outputs). */
+  logic?: SimLogic
+  /** null if nothing can be simulated (no chain, values missing without assumptions, or formula errors). */
   process: SimProcess | null
 }
 
@@ -199,6 +208,16 @@ export function buildProcess(model: Pick<KoralleModel, 'nodes' | 'edges'>, opts:
     inCount.set(f.target, (inCount.get(f.target) ?? 0) + 1)
   }
 
+  // Node logic: outputs with `use` replace time, capacity and fail chance of the step.
+  const evaluation = evaluateLogic(model)
+  const logicErrors = [...evaluation.errors.values()]
+  const bound = (node: ModelNode, use: 'time' | 'capacity' | 'failChance') => {
+    const out = logicOf(node).outputs.find((o) => o.use === use)
+    if (!out) return undefined
+    const value = evaluation.values.get(node.id)?.[out.key]
+    return { value, name: `${aliasOf(node)}.${out.key}` }
+  }
+
   const steps: StepParams[] = []
   const { order, back } = flowOrder(starts, succ, stepIds)
   // A step that a loop flows back into (rework) processes every arrival; waiting for all would deadlock.
@@ -210,8 +229,10 @@ export function buildProcess(model: Pick<KoralleModel, 'nodes' | 'edges'>, opts:
     const missing: string[] = []
 
     const modelTime = num(p.simZeit)
+    const timeF = bound(node, 'time')
     let time: Param<number>
-    if (modelTime !== undefined) time = { value: modelTime, assumed: false }
+    if (timeF?.value !== undefined) time = { value: Math.max(0, timeF.value), assumed: false, formula: timeF.name }
+    else if (modelTime !== undefined) time = { value: modelTime, assumed: false }
     else if (isBuffer) time = { value: 0, assumed: false }
     else {
       missing.push('Bearbeitungszeit')
@@ -219,14 +240,17 @@ export function buildProcess(model: Pick<KoralleModel, 'nodes' | 'edges'>, opts:
     }
 
     const modelCap = num(p.simKapazitaet) ?? (isBuffer ? num(p.stellplaetze) : undefined)
+    const capF = bound(node, 'capacity')
     let capacity: Param<number>
-    if (modelCap !== undefined && modelCap >= 1) capacity = { value: Math.round(modelCap), assumed: false }
+    if (capF?.value !== undefined) capacity = { value: Math.max(1, Math.round(capF.value)), assumed: false, formula: capF.name }
+    else if (modelCap !== undefined && modelCap >= 1) capacity = { value: Math.round(modelCap), assumed: false }
     else {
       missing.push('Kapazität')
       const assumed = isBuffer ? opts.assumptions.bufferCapacity : opts.assumptions.capacity
       capacity = { value: opts.useAssumptions ? assumed : undefined, assumed: opts.useAssumptions }
     }
 
+    const failF = bound(node, 'failChance')
     steps.push({
       moduleId: id,
       label: node.data.label,
@@ -234,7 +258,8 @@ export function buildProcess(model: Pick<KoralleModel, 'nodes' | 'edges'>, opts:
       time,
       variance: num(p.simVarianz) ?? 0,
       capacity,
-      failChance: Math.min(0.99, Math.max(0, num(p.simAusfall) ?? 0)),
+      failChance: Math.min(0.99, Math.max(0, failF?.value ?? num(p.simAusfall) ?? 0)),
+      ...(failF?.value !== undefined ? { failFormula: failF.name } : {}),
       split: gateway(p.simVerzweigung, ['AND', 'XOR', 'OR'] as const, 'AND'),
       join: gateway(p.simZusammenfuehrung, ['AND', 'XOR'] as const, loopTargets.has(id) ? 'XOR' : 'AND'),
       outgoing: outCount.get(id) ?? 0,
@@ -256,7 +281,8 @@ export function buildProcess(model: Pick<KoralleModel, 'nodes' | 'edges'>, opts:
   const assumedCount = steps.filter((s) => s.time.assumed || s.capacity.assumed).length
   const entry = starts.filter((id) => stepIds.has(id))
   const exit = ends.filter((id) => stepIds.has(id))
-  const complete = steps.length > 0 && steps.every((s) => s.time.value !== undefined && s.capacity.value !== undefined)
+  const complete =
+    logicErrors.length === 0 && steps.length > 0 && steps.every((s) => s.time.value !== undefined && s.capacity.value !== undefined)
 
   const process: SimProcess | null = complete
     ? {
@@ -288,6 +314,8 @@ export function buildProcess(model: Pick<KoralleModel, 'nodes' | 'edges'>, opts:
     missingCount,
     assumedCount,
     warnings,
+    logicErrors,
+    logic: logicRequest(model),
     process,
   }
 }

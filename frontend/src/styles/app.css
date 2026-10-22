@@ -2454,3 +2454,227 @@ select.sim-cell {
 .react-flow__controls-button.is-active {
   color: var(--focus);
 }
+
+/* Node logic (inspector tab "Logik") */
+.logic-list {
+  display: grid;
+  gap: 6px;
+}
+.logic-param {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 86px 64px auto;
+  gap: 4px;
+  align-items: center;
+}
+.logic-output {
+  display: grid;
+  gap: 3px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.logic-output:last-child {
+  border-bottom: 0;
+}
+.logic-output__line {
+  display: grid;
+  grid-template-columns: 72px auto minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: center;
+}
+.logic-output__meta {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-left: 2px;
+}
+.logic-param .input,
+.logic-output .input,
+.logic-output .select {
+  height: 28px;
+}
+.input--mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.input[aria-invalid='true'] {
+  border-color: var(--status-critical);
+}
+.select--small {
+  font-size: 12px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.logic-value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.logic-error {
+  font-size: 12px;
+  color: var(--status-critical-ink);
+}
+.logic-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip--button {
+  border: 0;
+  cursor: pointer;
+  font-family: var(--font-mono);
+}
+.chip--button:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+.logic-help code {
+  font-family: var(--font-mono);
+}
+.sim-cell.is-formula {
+  display: flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--focus);
+  cursor: pointer;
+  text-align: left;
+}
+.sim-table td.is-changed .sim-kpi__value {
+  color: var(--focus);
+  font-weight: 650;
+}
+
+/* Live simulation */
+.live-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.live-clock {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.live-speed {
+  width: 100%;
+}
+.live-speed button {
+  flex: 1;
+}
+.live-kpis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.live-kpis > div {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+.live-kpi__value {
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.live-kpi__label {
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.live-trend {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+.live-trend figcaption {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.live-trend__value {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 600;
+}
+.live-trend svg {
+  width: 100%;
+  height: 56px;
+  display: block;
+  cursor: crosshair;
+}
+.live-trend__axis {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.live-trend__cursor {
+  stroke: var(--ink-3);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+.live-intervention {
+  display: grid;
+  gap: 8px;
+}
+.live-intervention .btn {
+  justify-self: start;
+}
+.live-log {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--ink-2);
+  max-height: 160px;
+  overflow: auto;
+}
+.live-log__t {
+  font-family: var(--font-mono);
+  color: var(--ink-3);
+  margin-right: 6px;
+}
+.sim-mode {
+  margin-top: 8px;
+  width: 100%;
+}
+.sim-mode button {
+  flex: 1;
+}
+.sim-util__fill[data-level='down'] {
+  background: var(--status-critical);
+  width: 100% !important;
+}
+.chip--down {
+  background: color-mix(in srgb, var(--status-critical) 16%, var(--surface));
+  color: var(--status-critical-ink);
+}
+.live-toggle {
+  margin-left: auto;
+  height: 20px;
+  padding: 0 5px;
+}
+.sim-util__fill {
+  transition: width 0.2s linear;
+}
+@keyframes live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.live-pulse {
+  color: var(--status-critical);
+  animation: live-pulse 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-pulse,
+  .sim-util__fill {
+    animation: none;
+    transition: none;
+  }
+}

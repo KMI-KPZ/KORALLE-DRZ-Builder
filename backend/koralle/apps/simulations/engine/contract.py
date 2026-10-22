@@ -16,10 +16,11 @@ Request (JSON)::
       "settings": {"parts": 200, "interarrival": 90, "replications": 10, "seed": 1},
       "scenarios": [{"id": "base", "label": "Basis", "overrides": []},
                     {"id": "s1", "label": "Stillstand Lack",
-                     "overrides": [{"task": "p-lack", "downtimes": [{"start": 1800, "duration": 900}]}]}]
+                     "overrides": [{"task": "p-lack", "downtimes": [{"start": 1800, "duration": 900}]}]}],
+      "logic": {"nodes": [...]}
     }
 
-Times are seconds.
+Times are seconds. `logic` (optional): parameters and formulas per node, see `logic.py`.
 """
 
 from __future__ import annotations
@@ -55,6 +56,8 @@ from .constants import (
     TIME_UNIT,
 )
 from .errors import ContractError, FieldError, LimitError
+from .formula import FormulaError
+from .logic import EMPTY, Logic, apply_logic, evaluate_logic, parse_logic, parse_param_changes
 from .model import Downtime, Flow, Override, ProcessGraph, Scenario, Settings, SimulationRequest, Task
 from .simulator import run_replications
 from .stats import scenario_result
@@ -283,7 +286,7 @@ def parse_settings(raw: Any, c: _Collector) -> Settings:
     )
 
 
-def parse_scenarios(raw: Any, graph: ProcessGraph, c: _Collector) -> tuple[Scenario, ...]:
+def parse_scenarios(raw: Any, graph: ProcessGraph, c: _Collector, logic: Logic = EMPTY) -> tuple[Scenario, ...]:
     if raw is None:
         return (Scenario("base", "Basis"),)
     if not isinstance(raw, list) or not raw:
@@ -330,7 +333,8 @@ def parse_scenarios(raw: Any, graph: ProcessGraph, c: _Collector) -> tuple[Scena
                     downtimes=_downtimes(c, o.get("downtimes"), f"{op}.downtimes"),
                 )
             )
-        out.append(Scenario(sid, c.string(s, "label", p) or sid, tuple(overrides)))
+        params = parse_param_changes(s.get("params"), logic, f"{p}.params", c.errors)
+        out.append(Scenario(sid, c.string(s, "label", p) or sid, tuple(overrides), params))
     return tuple(out)
 
 
@@ -339,11 +343,18 @@ def _xor(split: str) -> str:
     return "XOR" if split == "OR" else split
 
 
-def estimated_work(graph: ProcessGraph, settings: Settings, scenarios: tuple[Scenario, ...]) -> float:
+def scenario_graph(
+    graph: ProcessGraph, logic: Logic, scenario: Scenario
+) -> tuple[ProcessGraph, dict[str, dict[str, float]]]:
+    """The graph a scenario runs on: node logic first, then the scenario's task overrides."""
+    values = evaluate_logic(logic, scenario.params) if logic else {}
+    return scenario.apply(apply_logic(graph, logic, values)), values
+
+
+def estimated_work(graphs: list[ProcessGraph], settings: Settings) -> float:
     """Part steps of a request; a step with fail chance p is processed 1/(1 − p) times on average."""
     total = 0.0
-    for scenario in scenarios:
-        g = scenario.apply(graph)
+    for g in graphs:
         total += sum(1.0 / (1.0 - t.fail_chance) for t in g.tasks.values()) or 1.0
     return total * settings.parts * settings.replications
 
@@ -358,10 +369,19 @@ def parse_request(payload: Any) -> SimulationRequest:
         c.add("contract", f"erwartet „{CONTRACT}“")
     graph = parse_process(payload.get("process"), c)
     settings = parse_settings(payload.get("settings"), c)
-    scenarios = parse_scenarios(payload.get("scenarios"), graph, c)
+    logic = parse_logic(payload.get("logic"), c.errors)
+    scenarios = parse_scenarios(payload.get("scenarios"), graph, c, logic)
     if c.errors:
         raise ContractError("Ungültige Anfrage", c.errors)
-    work = estimated_work(graph, settings, scenarios)
+    graphs = []
+    for i, scenario in enumerate(scenarios):
+        try:
+            graphs.append(scenario_graph(graph, logic, scenario)[0])
+        except FormulaError as err:
+            c.add(f"scenarios[{i}]" if scenario.params else "logic", f"{scenario.label}: {err}")
+    if c.errors:
+        raise ContractError("Formel kann nicht berechnet werden", c.errors)
+    work = estimated_work(graphs, settings)
     if work > MAX_WORK:
         raise LimitError(
             f"Die Anfrage ist zu groß für einen direkten Lauf ({work:,.0f} > {MAX_WORK:,} Teil-Schritte). "
@@ -369,7 +389,7 @@ def parse_request(payload: Any) -> SimulationRequest:
         )
     model_ref = payload.get("model") if isinstance(payload.get("model"), dict) else {}
     label = payload.get("label") if isinstance(payload.get("label"), str) else ""
-    return SimulationRequest(graph, settings, scenarios, label=label, model_ref=model_ref)
+    return SimulationRequest(graph, settings, scenarios, label=label, model_ref=model_ref, logic=logic)
 
 
 def _structure_warnings(graph: ProcessGraph) -> list[str]:
@@ -431,10 +451,13 @@ def run(payload: Any) -> JsonDict:
     # One event budget for the whole request, split evenly; stops loops that would run for hours.
     budget = max(1, MAX_EVENTS_TOTAL // (request.settings.replications * len(request.scenarios)))
     for scenario in request.scenarios:
-        graph = scenario.apply(request.graph)
+        graph, values = scenario_graph(request.graph, request.logic or EMPTY, scenario)
         # Common random numbers: every scenario uses the same seeds, so differences come from the change.
         reps = run_replications(graph, request.settings, max_events=budget)
-        scenarios.append(scenario_result(graph, reps, scenario.id, scenario.label))
+        result = scenario_result(graph, reps, scenario.id, scenario.label)
+        if request.logic:
+            result["logic"] = values
+        scenarios.append(result)
     return {
         "contract": CONTRACT,
         "engine": engine_info(),

@@ -2,7 +2,17 @@ import { create } from 'zustand'
 import { newId } from '../model/ids'
 import type { Assumptions } from './buildProcess'
 import { SimulationApiError, SimulationOfflineError, simulationClient } from './client'
-import { CONTRACT, type EngineInfo, type SimOverride, type SimProcess, type SimRequest, type SimRun, type SimScenario } from './contract'
+import {
+  CONTRACT,
+  type EngineInfo,
+  type SimLogic,
+  type SimOverride,
+  type SimParamChange,
+  type SimProcess,
+  type SimRequest,
+  type SimRun,
+  type SimScenario,
+} from './contract'
 
 /**
  * State of the simulation view: configuration (persisted per organisation in
@@ -10,7 +20,7 @@ import { CONTRACT, type EngineInfo, type SimOverride, type SimProcess, type SimR
  * Run results are not stored in the browser; the backend keeps them.
  */
 
-export type ChangeKind = 'downtime' | 'time' | 'capacity' | 'failChance'
+export type ChangeKind = 'downtime' | 'time' | 'capacity' | 'failChance' | 'param'
 
 export interface ChangeDraft {
   id: string
@@ -19,8 +29,10 @@ export interface ChangeDraft {
   /** downtime: start and duration in minutes */
   start?: number
   duration?: number
-  /** time in s, capacity, failChance in % */
+  /** time in s, capacity, failChance in %, param: new parameter value */
   value?: number
+  /** param: parameter key of the node logic */
+  key?: string
 }
 
 export interface ScenarioDraft {
@@ -60,6 +72,7 @@ export const CHANGE_LABELS: Record<ChangeKind, string> = {
   time: 'Bearbeitungszeit',
   capacity: 'Kapazität',
   failChance: 'Ausfallrate',
+  param: 'Parameter',
 }
 
 export type EngineState =
@@ -94,7 +107,7 @@ interface SimState {
   updateChange: (scenarioId: string, changeId: string, patch: Partial<ChangeDraft>) => void
   removeChange: (scenarioId: string, changeId: string) => void
   checkEngine: () => Promise<void>
-  run: (orgId: string, schemaVersion: string, process: SimProcess, assumed: string[], label: string) => Promise<void>
+  run: (orgId: string, schemaVersion: string, process: SimProcess, assumed: string[], label: string, logic?: SimLogic) => Promise<void>
   setActiveRun: (id: string) => void
   setActiveScenario: (id: string) => void
 }
@@ -127,14 +140,24 @@ function writeConfig(org: string | null, config: SimConfig) {
   }
 }
 
-/** Turns the scenario drafts into contract scenarios. Changes on modules outside the chain are skipped. */
-export function toScenarios(drafts: ScenarioDraft[], taskIds: Set<string>): SimScenario[] {
+/**
+ * Turns the scenario drafts into contract scenarios. Changes on modules outside the chain are skipped,
+ * parameter changes need the parameter in the logic (`nodeId.key`).
+ */
+export function toScenarios(drafts: ScenarioDraft[], taskIds: Set<string>, logicParams: Set<string> = new Set()): SimScenario[] {
   const base: SimScenario = { id: 'base', label: 'Basis', overrides: [] }
   return [
     base,
     ...drafts.map((d) => {
       const overrides: SimOverride[] = []
+      const params: SimParamChange[] = []
       for (const c of d.changes) {
+        if (c.kind === 'param') {
+          if (c.key && logicParams.has(`${c.moduleId}.${c.key}`) && c.value !== undefined && Number.isFinite(c.value)) {
+            params.push({ node: c.moduleId, key: c.key, value: c.value })
+          }
+          continue
+        }
         if (!taskIds.has(c.moduleId)) continue
         if (c.kind === 'downtime') {
           if (c.duration === undefined || c.duration <= 0) continue
@@ -145,7 +168,7 @@ export function toScenarios(drafts: ScenarioDraft[], taskIds: Set<string>): SimS
           if (c.kind === 'failChance') overrides.push({ task: c.moduleId, failChance: Math.min(0.99, Math.max(0, c.value / 100)) })
         }
       }
-      return { id: d.id, label: d.label || 'Szenario', overrides }
+      return { id: d.id, label: d.label || 'Szenario', overrides, ...(params.length > 0 ? { params } : {}) }
     }),
   ]
 }
@@ -202,9 +225,10 @@ export const useSimStore = create<SimState>()((set, get) => {
       }
     },
 
-    run: async (orgId, schemaVersion, process, assumed, label) => {
+    run: async (orgId, schemaVersion, process, assumed, label, logic) => {
       const { config } = get()
       const taskIds = new Set(process.tasks.map((t) => t.id))
+      const logicParams = new Set(logic?.nodes.flatMap((n) => Object.keys(n.params).map((k) => `${n.id}.${k}`)) ?? [])
       const request: SimRequest = {
         contract: CONTRACT,
         label,
@@ -217,7 +241,8 @@ export const useSimStore = create<SimState>()((set, get) => {
           replications: config.replications,
           seed: config.seed,
         },
-        scenarios: toScenarios(config.scenarios, taskIds),
+        scenarios: toScenarios(config.scenarios, taskIds, logicParams),
+        ...(logic ? { logic } : {}),
       }
       set({ running: true, runError: null })
       try {
