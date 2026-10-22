@@ -60,6 +60,15 @@ class LiveTest(unittest.TestCase):
         self.assertLess(s.snapshot()["entryQueue"], queue)
         self.assertEqual([c["kind"] for c in s.snapshot()["changes"]], ["capacity", "interarrival"])
 
+    def test_reports_moves_of_the_last_step(self):
+        s = LiveSession.from_request(request(chain(10, 20), interarrival=30))
+        s.advance(100)
+        moves = s.snapshot()["moves"]
+        self.assertTrue(moves)
+        self.assertTrue(all(m["flow"] == "f0" and 0 < m["t"] <= 100 for m in moves))
+        s.advance(100)
+        self.assertEqual(s.snapshot()["moves"], [])
+
     def test_invalid_changes(self):
         s = LiveSession.from_request(request(chain(10)))
         for change in ({"kind": "boom"}, {"kind": "capacity", "task": "nope", "value": 2}, {"kind": "time", "task": "t0", "value": -1}):

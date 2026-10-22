@@ -38,6 +38,7 @@ MAX_SIM_TIME = 365 * 24 * 3600.0
 MAX_ENTRY_QUEUE = 5_000  # parts waiting before the first step; further arrivals are turned away
 OPEN_END = 1e12  # downtime without planned end
 RECENT_WINDOW = 3600.0
+MAX_STEP_MOVES = 300  # part movements reported per advance call (for the token animation)
 CHANGE_KINDS = ("downtime", "resume", "capacity", "time", "failChance", "interarrival")
 
 
@@ -58,6 +59,8 @@ class LiveSession(Replication):
         self.recent_lead: deque[float] = deque(maxlen=200)
         self.changes: list[dict[str, Any]] = []
         self.limited = False
+        self.moves: list[dict[str, Any]] = []
+        self.moves_total = 0
         self.lock = threading.Lock()
         self.touched = time.monotonic()
         for n in self.nodes.values():
@@ -104,6 +107,14 @@ class LiveSession(Replication):
                 self.recent.append(self.now)
                 self.recent_lead.append(self.now - part.arrival)
 
+    def _enter(self, part: _Part, target: str, flow: str) -> None:
+        # Movements between two steps of the chain, for the animation (not entry or exit).
+        if target != END_ID and not flow.startswith(START_ID):
+            self.moves_total += 1
+            if len(self.moves) < MAX_STEP_MOVES:
+                self.moves.append({"t": round(self.now, 3), "flow": flow})
+        super()._enter(part, target, flow)
+
     def _arrive(self) -> None:
         if self.entry_queue >= MAX_ENTRY_QUEUE:
             self.rejected += 1
@@ -124,6 +135,8 @@ class LiveSession(Replication):
             return
         until = min(until, self.now + MAX_STEP_SPAN, MAX_SIM_TIME)
         self.limited = False
+        self.moves = []
+        self.moves_total = 0
         count = 0
         st = self.stats
         while self.heap and self.heap[0][0] <= until:
@@ -282,6 +295,9 @@ class LiveSession(Replication):
             "tasks": tasks,
             "flows": [{"id": fid, "blocked": k} for fid, k in flows.items() if not fid.endswith(END_ID)],
             "changes": self.changes[-50:],
+            # Movements since the previous advance (sampled when there are many).
+            "moves": self.moves,
+            "movesTotal": self.moves_total,
         }
 
 

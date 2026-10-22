@@ -151,8 +151,8 @@ export function LiveSection() {
   const engine = useSimStore((s) => s.engine)
   const org = useModelStore((s) => s.organization)
   const schemaVersion = useModelStore((s) => s.schemaVersion)
-  const { status, state, history, speed, error, behind } = useLiveStore()
-  const { start, pause, resume, reset, setSpeed } = useLiveStore.getState()
+  const { status, state, history, speed, error, behind, animate } = useLiveStore()
+  const { start, pause, resume, reset, setSpeed, setAnimate } = useLiveStore.getState()
 
   const canStart = build.process !== null && engine.status === 'online'
   const begin = () => {
@@ -204,6 +204,10 @@ export function LiveSection() {
             </button>
           ))}
         </div>
+        <label className="check-row" htmlFor="live-animate">
+          <input id="live-animate" type="checkbox" checked={animate} onChange={(e) => setAnimate(e.target.checked)} />
+          Teile animieren
+        </label>
         {behind && <p className="note">Engine kommt bei dieser Geschwindigkeit nicht hinterher.</p>}
         {error && (
           <div className="callout callout--error" role="alert">

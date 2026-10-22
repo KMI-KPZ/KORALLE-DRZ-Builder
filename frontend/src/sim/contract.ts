@@ -276,4 +276,7 @@ export interface LiveState {
   tasks: LiveTaskState[]
   flows: { id: string; blocked: number }[]
   changes: LiveChangeRecord[]
+  /** Part movements during the last advance (sampled when there are many), for the token animation. */
+  moves: { t: number; flow: string }[]
+  movesTotal: number
 }

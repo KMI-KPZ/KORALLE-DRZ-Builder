@@ -20,6 +20,21 @@ export interface LivePoint {
 
 type Status = 'idle' | 'starting' | 'running' | 'paused' | 'error'
 
+/** Movements of one advance step, with the simulated span they cover and the wall time it will be shown. */
+export interface MoveBatch {
+  moves: { t: number; flow: string }[]
+  from: number
+  to: number
+  wallMs: number
+}
+type MoveListener = (batch: MoveBatch) => void
+const moveListeners = new Set<MoveListener>()
+/** The token animation subscribes here, outside React state, so moving dots do not re-render the app. */
+export function onMoves(fn: MoveListener): () => void {
+  moveListeners.add(fn)
+  return () => moveListeners.delete(fn)
+}
+
 interface LiveStore {
   mode: 'batch' | 'live'
   status: Status
@@ -31,6 +46,9 @@ interface LiveStore {
   error: string | null
   /** The engine could not keep up with the chosen speed in the last step. */
   behind: boolean
+  /** Show parts moving along the material flows. */
+  animate: boolean
+  setAnimate: (v: boolean) => void
   setMode: (mode: 'batch' | 'live') => void
   start: (orgId: string, request: SimRequest) => Promise<void>
   pause: () => void
@@ -79,7 +97,12 @@ export const useLiveStore = create<LiveStore>()((set, get) => {
       const next = await simulationClient.live.advance(orgId, sessionId, clock)
       if (get().sessionId !== sessionId) return
       if (next.limited) clock = next.now
+      const from = state.now
       set({ state: next, history: addPoint(get().history, next), behind: next.limited })
+      if (get().animate && next.moves.length > 0) {
+        const batch: MoveBatch = { moves: next.moves, from, to: next.now, wallMs: TICK_MS }
+        for (const fn of moveListeners) fn(batch)
+      }
     } catch (err) {
       stopTimer()
       set({ status: 'error', error: message(err) })
@@ -104,6 +127,8 @@ export const useLiveStore = create<LiveStore>()((set, get) => {
     history: [],
     error: null,
     behind: false,
+    animate: true,
+    setAnimate: (v) => set({ animate: v }),
 
     setMode: (mode) => {
       if (mode === 'batch' && get().status === 'running') get().pause()

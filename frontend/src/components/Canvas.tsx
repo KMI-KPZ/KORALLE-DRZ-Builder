@@ -36,6 +36,7 @@ import { SimCanvasBar } from './sim/SimCanvasBar'
 import { DetailMiniMap } from './DetailMiniMap'
 import { nodesInRegion } from './region'
 import { RegionButton, RegionLayer } from './RegionLayer'
+import { TokenLayer } from './TokenLayer'
 
 const nodeTypes = { module: ModuleNode, area: AreaNode }
 const edgeTypes = { dependency: DependencyEdge, drz: DrzEdge, aggregate: AggregateEdge }
@@ -368,6 +369,7 @@ export function Canvas() {
         <Legend />
         {analysis && !simView && <AnalysisBar />}
         {simView && <SimCanvasBar />}
+        {simView && live && <TokenLayer />}
       </ReactFlow>
       </CondensedContext.Provider>
       <style>{MINIMAP_CSS}</style>
