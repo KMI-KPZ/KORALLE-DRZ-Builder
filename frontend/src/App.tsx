@@ -6,6 +6,7 @@ import { Header } from './components/Header'
 import { Inspector } from './components/inspector/Inspector'
 import { DrzMatrix } from './components/matrix/DrzMatrix'
 import { ExportModal, ImportModal, Toast } from './components/Modals'
+import { VersionsModal } from './components/VersionsModal'
 import { Palette } from './components/Palette'
 import { SimulationPanel } from './components/sim/SimulationPanel'
 import { SimProvider } from './sim/SimProvider'
@@ -88,6 +89,7 @@ export default function App() {
           </div>
           {modal === 'export' && <ExportModal />}
           {modal === 'import' && <ImportModal />}
+          {modal === 'versions' && <VersionsModal />}
           <Toast />
         </SimProvider>
       </DerivedProvider>

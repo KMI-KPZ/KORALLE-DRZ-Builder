@@ -1,0 +1,35 @@
+import type { ChangeGroup, VersionChanges } from './twinClient'
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+const names = (g: ChangeGroup) => (g.names.length > 0 ? ` (${g.names.join(', ')}${g.count > g.names.length ? ', …' : ''})` : '')
+
+/** Short German description of what changed in a version. */
+export function summarizeChanges(c: VersionChanges): string[] {
+  if (c.created) {
+    const n = typeof c.nodes === 'number' ? c.nodes : 0
+    const e = typeof c.edges === 'number' ? c.edges : 0
+    return [`Erstellt mit ${plural(n, 'Baustein', 'Bausteinen')} und ${plural(e, 'Verbindung', 'Verbindungen')}`]
+  }
+  const out: string[] = []
+  const nodes = typeof c.nodes === 'object' ? c.nodes : {}
+  const edges = typeof c.edges === 'object' ? c.edges : {}
+  if (nodes.added) out.push(`+ ${plural(nodes.added.count, 'Baustein', 'Bausteine')}${names(nodes.added)}`)
+  if (nodes.removed) out.push(`− ${plural(nodes.removed.count, 'Baustein', 'Bausteine')}${names(nodes.removed)}`)
+  if (nodes.changed) out.push(`${plural(nodes.changed.count, 'Baustein', 'Bausteine')} geändert${names(nodes.changed)}`)
+  if (nodes.moved) out.push(`${plural(nodes.moved.count, 'Baustein', 'Bausteine')} verschoben`)
+  if (edges.added) out.push(`+ ${plural(edges.added.count, 'Verbindung', 'Verbindungen')}`)
+  if (edges.removed) out.push(`− ${plural(edges.removed.count, 'Verbindung', 'Verbindungen')}`)
+  if (edges.changed) out.push(`${plural(edges.changed.count, 'Verbindung', 'Verbindungen')} geändert`)
+  return out.length > 0 ? out : ['Keine inhaltliche Änderung']
+}
+
+/** "26.11. 19:20–19:29" or "26.11. 19:29" for a version's time span. */
+export function versionTime(startedAt: string, savedAt: string): string {
+  const end = new Date(savedAt)
+  const start = new Date(startedAt)
+  const day = end.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })
+  const hm = (d: Date) => d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+  const sameMinute = Math.abs(end.getTime() - start.getTime()) < 60_000
+  const sameDay = start.toDateString() === end.toDateString()
+  return sameMinute || !sameDay ? `${day} ${hm(end)}` : `${day} ${hm(start)}–${hm(end)}`
+}

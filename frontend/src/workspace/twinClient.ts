@@ -19,6 +19,27 @@ export interface ApiErrorDetail {
   message: string
 }
 
+export interface ChangeGroup {
+  count: number
+  names: string[]
+}
+
+export interface VersionChanges {
+  created?: boolean
+  nodes?: number | Partial<Record<'added' | 'removed' | 'changed' | 'moved', ChangeGroup>>
+  edges?: number | Partial<Record<'added' | 'removed' | 'changed', ChangeGroup>>
+}
+
+export interface TwinVersion {
+  revision: number
+  saved_by: string | null
+  saved_at: string
+  started_at: string
+  note: string
+  changes: VersionChanges
+  nodes: number
+}
+
 export class TwinApiError extends Error {
   readonly status: number
   readonly code: string
@@ -57,6 +78,14 @@ export const twinClient = {
   get: (org: string, id: string) => request<TwinDetail>(`${base(org)}${id}/`),
   create: (org: string, name: string, model: KoralleModel) =>
     request<TwinDetail>(base(org), { method: 'POST', body: JSON.stringify({ name, model }) }),
+  versions: (org: string, id: string) =>
+    request<{ results: TwinVersion[] }>(`${base(org)}${id}/versions/`).then((r) => r.results),
+  /** Saves an earlier version as the newest; `current` is the revision the editor shows. */
+  restore: (org: string, id: string, revision: number, current: number) =>
+    request<TwinDetail>(`${base(org)}${id}/versions/${revision}/restore/`, {
+      method: 'POST',
+      body: JSON.stringify({ revision: current }),
+    }),
   /** `revision`: the revision the edit is based on; omit to overwrite whatever is saved. */
   save: (org: string, id: string, model: KoralleModel, revision?: number) =>
     request<TwinDetail>(`${base(org)}${id}/`, {

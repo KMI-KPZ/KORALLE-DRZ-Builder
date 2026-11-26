@@ -4,7 +4,7 @@ import { fromJsonLd, toJsonLd } from '../model/jsonld'
 import { useModelStore } from '../store/useModelStore'
 import { useUiStore } from '../store/useUiStore'
 
-function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
+export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     document.addEventListener('keydown', onKey)

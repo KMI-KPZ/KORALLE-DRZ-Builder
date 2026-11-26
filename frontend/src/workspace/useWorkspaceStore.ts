@@ -36,6 +36,8 @@ interface WorkspaceStore {
   reload: () => Promise<void>
   saveNow: (force?: boolean) => Promise<void>
   createFromCurrent: () => Promise<void>
+  /** Puts an earlier version into the editor and saves it as the newest. */
+  restoreVersion: (revision: number) => Promise<void>
 }
 
 const SAVE_DELAY_MS = 1500
@@ -191,6 +193,31 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => ({
       })
     } catch (err) {
       set({ sync: err instanceof TwinApiError && err.status === 400 ? 'invalid' : 'error', message: describe(err) })
+    }
+  },
+
+  restoreVersion: async (revision) => {
+    const { org, twin } = get()
+    if (!org || !twin || !canWrite(org)) return
+    clearTimeout(saveTimer)
+    set({ sync: 'saving', message: null })
+    try {
+      const restored = await twinClient.restore(org.slug, twin.id, revision, twin.revision)
+      applyModel(restored)
+      set({
+        twin: { ...twin, revision: restored.revision },
+        sync: 'saved',
+        savedAt: restored.updated_at,
+        savedBy: restored.updated_by,
+      })
+      useModelStore.getState().notify(`Version ${revision} wiederhergestellt (gespeichert als Version ${restored.revision}).`, 'success')
+    } catch (err) {
+      if (err instanceof TwinApiError && err.status === 409) {
+        set({ sync: 'conflict', message: 'Jemand anderes hat das Modell inzwischen gespeichert. Erst neu laden.' })
+      } else {
+        set({ sync: 'error', message: describe(err) })
+      }
+      throw err
     }
   },
 }))

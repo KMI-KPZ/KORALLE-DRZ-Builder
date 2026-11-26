@@ -1,5 +1,6 @@
-import { AlertTriangle, Check, CloudOff, Eye, Loader2, RefreshCw, Save, Upload } from 'lucide-react'
+import { AlertTriangle, Check, CloudOff, Eye, History, Loader2, RefreshCw, Save, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useUiStore } from '../store/useUiStore'
 import { useWorkspaceStore, type SyncState } from '../workspace/useWorkspaceStore'
 
 const LABEL: Record<SyncState, string> = {
@@ -31,6 +32,7 @@ const time = (iso: string | null) =>
 /** Organization and save state of the model (only when signed in to the platform backend). */
 export function WorkspaceStatus() {
   const ws = useWorkspaceStore()
+  const setModal = useUiStore((s) => s.setModal)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -127,6 +129,19 @@ export function WorkspaceStatus() {
               <button type="button" className="btn btn--small btn--primary" onClick={() => void ws.saveNow()}>
                 <Save size={14} aria-hidden="true" />
                 Jetzt speichern
+              </button>
+            )}
+            {ws.twin && (
+              <button
+                type="button"
+                className="btn btn--small"
+                onClick={() => {
+                  setOpen(false)
+                  setModal('versions')
+                }}
+              >
+                <History size={14} aria-hidden="true" />
+                Versionen
               </button>
             )}
             {ws.sync !== 'conflict' && ws.sync !== 'empty' && (
