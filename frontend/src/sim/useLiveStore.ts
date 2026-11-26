@@ -37,8 +37,10 @@ export function onMoves(fn: MoveListener): () => void {
   return () => moveListeners.delete(fn)
 }
 
+export type SimMode = 'batch' | 'live' | 'resilience'
+
 interface LiveStore {
-  mode: 'batch' | 'live'
+  mode: SimMode
   status: Status
   orgId: string | null
   sessionId: string | null
@@ -53,7 +55,10 @@ interface LiveStore {
   /** This browser joined a session someone else started. */
   joined: boolean
   setAnimate: (v: boolean) => void
-  setMode: (mode: 'batch' | 'live') => void
+  setMode: (mode: SimMode) => void
+  /** Changes this browser sends once the simulated clock reaches `at` (e.g. a disruption after the line has filled). */
+  scheduled: { change: LiveChange; at: number }[]
+  schedule: (change: LiveChange, at: number) => void
   start: (orgId: string, request: SimRequest) => Promise<void>
   join: (orgId: string, sessionId: string) => void
   /** (Re)opens the stream of the current session, e.g. after coming back to the view. */
@@ -134,6 +139,11 @@ export const useLiveStore = create<LiveStore>()((set, get) => {
       speed: next.speed ?? get().speed,
       error: null,
     })
+    const due = get().scheduled.filter((x) => next.now >= x.at)
+    if (due.length > 0) {
+      set({ scheduled: get().scheduled.filter((x) => next.now < x.at) })
+      for (const x of due) void get().change(x.change)
+    }
     if (get().animate && prev && next.moves.length > 0 && next.now > prev.now) {
       const batch: MoveBatch = { moves: next.moves, from: prev.now, to: next.now, wallMs }
       for (const fn of moveListeners) fn(batch)
@@ -162,12 +172,15 @@ export const useLiveStore = create<LiveStore>()((set, get) => {
     behind: false,
     animate: true,
     joined: false,
+    scheduled: [],
     setAnimate: (v) => set({ animate: v }),
 
     setMode: (mode) => {
-      if (mode === 'batch') get().disconnect()
+      if (mode !== 'live') get().disconnect()
       set({ mode })
     },
+
+    schedule: (change, at) => set({ scheduled: [...get().scheduled, { change, at }] }),
 
     start: async (orgId, request) => {
       await get().reset()
@@ -243,7 +256,7 @@ export const useLiveStore = create<LiveStore>()((set, get) => {
       const { orgId, sessionId, joined } = get()
       close()
       setUrl(null)
-      set({ status: 'idle', sessionId: null, state: null, history: [], error: null, behind: false, joined: false })
+      set({ status: 'idle', sessionId: null, state: null, history: [], error: null, behind: false, joined: false, scheduled: [] })
       // Leaving a joined session does not end it for the others.
       if (orgId && sessionId && !joined) await simulationClient.live.remove(orgId, sessionId)
     },

@@ -66,6 +66,17 @@ class DevServerTest(unittest.TestCase):
         status, _, _ = self.call("GET", f"/api/organizations/other/simulations/{run_obj['id']}/")
         self.assertEqual(status, 404)
 
+    def test_resilience_check(self) -> None:
+        body = request(chain(60, 80), parts=10) | {"twin": "t-1", "resilience": {"stressTests": 1, "replications": 2, "observeHours": 1}}
+        status, _, raw = self.call("POST", "/api/organizations/magna-meerane/simulations/resilience/", body)
+        self.assertEqual(status, 201, raw)
+        check = json.loads(raw)
+        self.assertEqual(check["score"], check["result"]["score"]["value"])
+        status, _, raw = self.call("GET", "/api/organizations/magna-meerane/simulations/resilience/?twin=t-1")
+        listed = json.loads(raw)["results"]
+        self.assertEqual([c["id"] for c in listed], [check["id"]])
+        self.assertNotIn("result", listed[0])
+
     def test_validation_errors_are_json(self) -> None:
         status, _, body = self.call("POST", "/api/organizations/x/simulations/", {"process": {"tasks": []}})
         self.assertEqual(status, 400)

@@ -1,5 +1,5 @@
 import { accessToken, useAuthStore } from '../auth/useAuthStore'
-import type { ApiErrorBody, EngineInfo, LiveChange, LiveState, SimProcess, SimRequest, SimRun } from './contract'
+import type { ApiErrorBody, EngineInfo, LiveChange, LiveState, ResilienceCheck, SimProcess, SimRequest, SimRun } from './contract'
 
 /**
  * HTTP client for the simulation endpoints of the backend.
@@ -101,6 +101,23 @@ export const simulationClient = {
       throw new SimulationApiError(500, run.error, 'Der Lauf ist fehlgeschlagen.')
     }
     return run
+  },
+
+  resilience: {
+    base: (org: string) => `/api/organizations/${encodeURIComponent(org)}/simulations/resilience/`,
+    async check(org: string, request: SimRequest): Promise<ResilienceCheck> {
+      return json<ResilienceCheck>(
+        await call(
+          simulationClient.resilience.base(org),
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) },
+          RUN_TIMEOUT_MS,
+        ),
+      )
+    },
+    async history(org: string, twin: string): Promise<ResilienceCheck[]> {
+      const res = await call(`${simulationClient.resilience.base(org)}?twin=${encodeURIComponent(twin)}`)
+      return (await json<{ results: ResilienceCheck[] }>(res)).results
+    },
   },
 
   live: {

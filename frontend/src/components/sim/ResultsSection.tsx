@@ -7,6 +7,7 @@ import { activeRun, useSimStore } from '../../sim/useSimStore'
 import { useModelStore } from '../../store/useModelStore'
 import { useApiOrgId } from '../../workspace/useWorkspaceStore'
 import { TypeIcon } from '../Icon'
+import { BacklogChart } from './BacklogChart'
 import { fmtDuration, fmtNumber, fmtPercent, fmtTime, utilLevel } from './format'
 
 interface KpiRow {
@@ -140,9 +141,56 @@ function KpiTable({ scenarios }: { scenarios: ScenarioResult[] }) {
               })}
             </tr>
           ))}
+          {scenarios.some((s) => s.disruption) && <DisruptionRows scenarios={scenarios} />}
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** Consequences of downtimes against the base scenario: backlog and time to catch up. */
+function DisruptionRows({ scenarios }: { scenarios: ScenarioResult[] }) {
+  const rows: { label: string; hint: string; cell: (s: ScenarioResult) => string | null; bad?: (s: ScenarioResult) => boolean }[] = [
+    {
+      label: 'Rückstand max.',
+      hint: 'Teile, die dem Basislauf höchstens hinterherhinken',
+      cell: (s) => (s.disruption ? fmtNumber(s.disruption.peakBacklog.mean, 0) : null),
+    },
+    {
+      label: 'fehlen am Ende',
+      hint: 'Teile, die bei der letzten Ankunft noch fehlen',
+      cell: (s) => (s.disruption ? fmtNumber(s.disruption.backlogAtEnd.mean, 0) : null),
+      bad: (s) => (s.disruption?.backlogAtEnd.mean ?? 0) >= 1,
+    },
+    {
+      label: 'aufgeholt nach',
+      hint: 'Zeit nach dem Stillstand, bis der Rückstand aufgeholt ist',
+      cell: (s) => {
+        const d = s.disruption
+        if (!d) return null
+        return d.recoveryTime && d.recoveredShare >= 0.5 ? fmtDuration(d.recoveryTime.mean) : 'nicht aufgeholt'
+      },
+      bad: (s) => !!s.disruption && !(s.disruption.recoveryTime && s.disruption.recoveredShare >= 0.5),
+    },
+  ]
+  return (
+    <>
+      {rows.map((r) => (
+        <tr key={r.label} className="sim-table__disruption">
+          <th scope="row" title={r.hint}>
+            {r.label}
+          </th>
+          {scenarios.map((s) => {
+            const v = r.cell(s)
+            return (
+              <td key={s.id}>
+                {v === null ? '–' : <span className={`sim-kpi__value${r.bad?.(s) ? ' sim-kpi__value--bad' : ''}`}>{v}</span>}
+              </td>
+            )
+          })}
+        </tr>
+      ))}
+    </>
   )
 }
 
@@ -335,6 +383,10 @@ export function ResultsSection() {
             })}
           </ol>
         </div>
+      )}
+
+      {scenario.disruption && (
+        <BacklogChart curve={scenario.disruption.curve} start={scenario.disruption.start} end={scenario.disruption.end} label={`Rückstand · ${scenario.label}`} />
       )}
 
       <StepTable scenario={scenario} isBase={isBase} />

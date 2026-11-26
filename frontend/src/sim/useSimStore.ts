@@ -283,7 +283,7 @@ export function activeRun(state: Pick<SimState, 'runs' | 'activeRunId'>): RunEnt
 }
 
 /** Link the run to the saved model when the editor shows exactly what is saved. */
-function savedTwin(): { twin?: string } {
+export function savedTwin(): { twin?: string } {
   const ws = useWorkspaceStore.getState()
   return ws.twin && (ws.sync === 'saved' || ws.sync === 'readonly') ? { twin: ws.twin.id } : {}
 }

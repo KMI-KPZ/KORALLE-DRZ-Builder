@@ -2,11 +2,13 @@ import { Link2, LogOut, Pause, Play, RotateCcw, Users, Zap } from 'lucide-react'
 import { useEffect, useState, type PointerEvent } from 'react'
 import { CONTRACT, type LiveChange, type LiveChangeKind, type LiveChangeRecord } from '../../sim/contract'
 import { useSim } from '../../sim/simContext'
+import { liveRecovery } from '../../sim/liveKpis'
+import { TypeIcon } from '../Icon'
 import { SPEEDS, useLiveStore, type LivePoint } from '../../sim/useLiveStore'
 import { useSimStore } from '../../sim/useSimStore'
 import { useModelStore } from '../../store/useModelStore'
 import { useApiOrgId } from '../../workspace/useWorkspaceStore'
-import { fmtClock, fmtDuration, fmtNumber } from './format'
+import { fmtClock, fmtDuration, fmtNumber, fmtPercent, utilLevel } from './format'
 import { NumberField } from './ScenarioSection'
 
 const SPEED_LABEL: Record<number, string> = { 1: 'Echtzeit', 10: '10×', 60: '1 min/s', 600: '10 min/s', 3600: '1 h/s' }
@@ -143,6 +145,91 @@ function Intervention() {
         Jetzt einwerfen
       </button>
     </div>
+  )
+}
+
+/** Every step of the chain: utilization since start, occupancy now, waiting parts, status. */
+function StationTable() {
+  const { build } = useSim()
+  const state = useLiveStore((s) => s.state)
+  const select = useModelStore((s) => s.select)
+  if (!state) return null
+  const byId = new Map(state.tasks.map((t) => [t.moduleId ?? t.id, t]))
+  return (
+    <div className="sim-table-wrap">
+      <table className="sim-table sim-table--steps sim-table--live">
+        <colgroup>
+          <col />
+          <col className="sim-col-util" />
+          <col className="sim-col-short" />
+          <col className="sim-col-short" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col">Station</th>
+            <th scope="col" title="Auslastung seit Start; bei Puffern: belegte Plätze jetzt">
+              Auslastung
+            </th>
+            <th scope="col" title="belegte Plätze / Kapazität">
+              belegt
+            </th>
+            <th scope="col" title="wartende und gestaute Teile">
+              Stau
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {build.steps.map((step) => {
+            const t = byId.get(step.moduleId)
+            if (!t) return null
+            const isBuffer = step.typeId === 'lager' && step.time.value === 0
+            const fill = isBuffer ? t.occupied / Math.max(1, t.capacity) : t.utilization
+            const waiting = t.queue + t.blocked
+            return (
+              <tr key={step.moduleId}>
+                <th scope="row">
+                  <button type="button" className="sim-step" onClick={() => select({ nodeId: step.moduleId })}>
+                    <TypeIcon typeId={step.typeId} size="small" />
+                    <span>{step.label}</span>
+                    {t.down && <span className="chip chip--down">Stillstand</span>}
+                  </button>
+                </th>
+                <td>
+                  <span className="sim-util">
+                    <span className="sim-util__track" aria-hidden="true">
+                      <span className="sim-util__fill" data-level={t.down ? 'down' : isBuffer ? 'buffer' : utilLevel(fill)} style={{ width: `${Math.min(100, fill * 100)}%` }} />
+                    </span>
+                    {fmtPercent(fill)}
+                  </span>
+                </td>
+                <td>
+                  {t.occupied}/{t.capacity}
+                </td>
+                <td>{waiting > 0 ? <span className="sim-delta sim-delta--bad">{waiting}</span> : '–'}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function RecoveryNote() {
+  const state = useLiveStore((s) => s.state)
+  const history = useLiveStore((s) => s.history)
+  if (!state) return null
+  const r = liveRecovery(history, state.changes, state.now)
+  if (!r || r.peak <= 0) return null
+  const down = r.end === null || state.now < r.end
+  return (
+    <p className={`live-recovery${r.recoveredAfter !== null ? ' is-recovered' : ''}`}>
+      {down
+        ? `${r.label} steht: ${fmtNumber(r.backlog, 0)} Teile Rückstand.`
+        : r.recoveredAfter !== null
+          ? `Nach dem Stillstand von ${r.label} wieder aufgeholt nach ${fmtDuration(r.recoveredAfter)} (Rückstand max. ${fmtNumber(r.peak, 0)} Teile).`
+          : `${r.label} läuft wieder, ${fmtNumber(r.backlog, 0)} Teile Rückstand (max. ${fmtNumber(r.peak, 0)}).`}
+    </p>
   )
 }
 
@@ -284,6 +371,12 @@ export function LiveSection() {
             <Trend points={history} value={(p) => p.throughput} label="Durchsatz (Teile/h)" format={(v) => fmtNumber(v, 1)} color="--cat-prozess" />
             <Trend points={history} value={(p) => p.inSystem} label="Teile im System" format={(v) => fmtNumber(v, 0)} color="--cat-lager" />
             {state.rejected > 0 && <p className="note">{state.rejected} Ankünfte abgewiesen (Warteschlange vor dem Start voll).</p>}
+            <RecoveryNote />
+          </section>
+
+          <section className="inspector__section" aria-label="Stationen live">
+            <h3 className="section-title">Stationen</h3>
+            <StationTable />
           </section>
 
           <section className="inspector__section" aria-label="Eingreifen">

@@ -3,7 +3,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { useUiStore } from '../store/useUiStore'
 import { twinClient, type TwinVersion } from '../workspace/twinClient'
 import { useWorkspaceStore } from '../workspace/useWorkspaceStore'
-import { summarizeChanges, versionTime } from '../workspace/versionSummary'
+import { scoresByVersion, summarizeChanges, versionTime } from '../workspace/versionSummary'
+import { simulationClient } from '../sim/client'
+import type { ResilienceCheck } from '../sim/contract'
+import { BAND_COLOR } from '../sim/useResilienceStore'
 import { Modal } from './Modals'
 
 /** Saved versions of the organization's model: who changed what, and restore. */
@@ -15,6 +18,7 @@ export function VersionsModal() {
   const sync = useWorkspaceStore((s) => s.sync)
   const restoreVersion = useWorkspaceStore((s) => s.restoreVersion)
   const [versions, setVersions] = useState<TwinVersion[] | null>(null)
+  const [checks, setChecks] = useState<ResilienceCheck[]>([])
   const [error, setError] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -28,6 +32,10 @@ export function VersionsModal() {
       .versions(org.slug, twin.id)
       .then((v) => !cancelled && setVersions(v))
       .catch((err) => !cancelled && setError(err instanceof Error ? err.message : String(err)))
+    simulationClient.resilience
+      .history(org.slug, twin.id)
+      .then((c) => !cancelled && setChecks(c))
+      .catch(() => undefined) // scores are optional
     return () => {
       cancelled = true
     }
@@ -47,6 +55,8 @@ export function VersionsModal() {
     }
   }
 
+  const scores = scoresByVersion(versions ?? [], checks)
+
   return (
     <Modal
       title={twin ? `Versionen · ${twin.name}` : 'Versionen'}
@@ -62,14 +72,28 @@ export function VersionsModal() {
       {!versions && !error && <p>Versionen werden geladen …</p>}
       {versions && (
         <ol className="versions">
-          {versions.map((v) => {
+          {versions.map((v, i) => {
             const isCurrent = v.revision === current
+            const score = scores.get(v.revision)
+            const older = versions.slice(i + 1).map((x) => scores.get(x.revision)).find(Boolean)
             return (
               <li key={v.revision} className={`versions__item${isCurrent ? ' versions__item--current' : ''}`}>
                 <div className="versions__head">
                   <History size={14} aria-hidden="true" />
                   <strong>Version {v.revision}</strong>
                   {isCurrent && <span className="versions__badge">aktuell</span>}
+                  {score && (
+                    <span className="versions__score" title={`Resilienz ${score.score}/100${older ? `, davor ${older.score}` : ''}`}>
+                      <span className="dot" style={{ ['--c' as string]: `var(${BAND_COLOR[score.band]})` }} />
+                      Resilienz {score.score}
+                      {older && older.score !== score.score && (
+                        <span className={`sim-delta sim-delta--${score.score > older.score ? 'good' : 'bad'}`}>
+                          {score.score > older.score ? '+' : '−'}
+                          {Math.abs(score.score - older.score)}
+                        </span>
+                      )}
+                    </span>
+                  )}
                   <span className="versions__meta">
                     {versionTime(v.started_at, v.saved_at)}
                     {v.saved_by ? ` · ${v.saved_by}` : ''}

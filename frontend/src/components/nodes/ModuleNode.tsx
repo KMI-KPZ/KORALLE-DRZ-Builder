@@ -12,6 +12,8 @@ import { TypeIcon } from '../Icon'
 import type { LiveTaskState } from '../../sim/contract'
 import { useSim } from '../../sim/simContext'
 import { useLiveStore, useLiveTask } from '../../sim/useLiveStore'
+import { SEVERITY_COLOR, SEVERITY_LABEL, useResilienceStore } from '../../sim/useResilienceStore'
+import type { WeakPoint } from '../../sim/contract'
 import { fmtClock, fmtPercent, utilLevel } from '../sim/format'
 
 function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
@@ -21,6 +23,8 @@ function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
   const { drzSummary, drzUsage } = useDerived()
   const sim = useSim()
   const inChain = simView && sim.build.stepIds.has(id)
+  const resilienceView = useLiveStore((s) => s.mode === 'resilience') && simView
+  const weak = useResilienceStore((s) => (resilienceView ? s.result?.weakPoints.find((w) => (w.moduleId ?? w.task) === id) : undefined))
 
   const hit = analysis?.hits[id]
   const isOrigin = analysis?.originId === id
@@ -40,10 +44,15 @@ function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
     dimmed && 'is-dimmed',
     isOrigin && 'is-origin',
     hit && 'is-hit',
+    weak && 'is-weak',
   ]
     .filter(Boolean)
     .join(' ')
-  const style = hit ? ({ '--hit': hitColor(hit.distance) } as CSSProperties) : undefined
+  const style = hit
+    ? ({ '--hit': hitColor(hit.distance) } as CSSProperties)
+    : weak
+      ? ({ '--sev': `var(${SEVERITY_COLOR[weak.severity]})` } as CSSProperties)
+      : undefined
 
   return (
     <div className={cls} style={style}>
@@ -56,6 +65,11 @@ function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
       <Handle type="source" position={Position.Left} id="l" />
 
       {isOrigin && <span className="hit-badge hit-badge--origin">Ursprung</span>}
+      {weak && (
+        <span className="hit-badge weak-badge" title={`Schwachstelle ${weak.rank}: ${SEVERITY_LABEL[weak.severity]}`}>
+          {weak.rank}
+        </span>
+      )}
       {hit && (
         <span
           className="hit-badge"
@@ -96,7 +110,29 @@ function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
         {isDrz && typeof data.properties.status === 'string' && <span className="chip">{data.properties.status}</span>}
         {data.properties.gewichtung === 'hoch' && <span className="chip">hoch gewichtet</span>}
       </div>
-      {inChain && <SimOverlay id={id} />}
+      {inChain && (resilienceView ? <ResilienceOverlay weak={weak} /> : <SimOverlay id={id} />)}
+    </div>
+  )
+}
+
+const REASON_CHIP: Record<string, string> = {
+  single_point: 'ohne Ausweichroute',
+  overloaded: 'überlastet',
+  low_reserve: 'Reserve knapp',
+  no_buffer: 'kein Puffer',
+  short_buffer: 'Puffer zu klein',
+  rework: 'Nacharbeit',
+  bottleneck: 'Engpass',
+}
+
+/** Weak point of the resilience check: up to two short reasons. */
+function ResilienceOverlay({ weak }: { weak: WeakPoint | undefined }) {
+  if (!weak) return null
+  const chips = [...new Set(weak.reasons.map((r) => REASON_CHIP[r.code]).filter(Boolean))]
+  return (
+    <div className="sim-node" title={weak.reasons.map((r) => r.text).join('\n')}>
+      {chips[0] && <span className="chip chip--weak">{chips[0]}</span>}
+      {chips.length > 1 && <span className="chip">+{chips.length - 1}</span>}
     </div>
   )
 }

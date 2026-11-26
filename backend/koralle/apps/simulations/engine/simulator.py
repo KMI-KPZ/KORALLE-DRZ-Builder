@@ -134,6 +134,8 @@ class ReplicationStats:
     stuck: int = 0
     incomplete: int = 0
     lead_times: list[float] = field(default_factory=list)
+    # Times at which parts were completed, in order (output curve for disruption and recovery figures).
+    completions: list[float] = field(default_factory=list)
     entry_waits: list[float] = field(default_factory=list)
     first_completion: float | None = None
     last_completion: float | None = None
@@ -414,6 +416,7 @@ class Replication:
         s = self.stats
         s.completed += 1
         s.lead_times.append(self.now - part.arrival)
+        s.completions.append(self.now)
         if s.first_completion is None:
             s.first_completion = self.now
         s.last_completion = self.now

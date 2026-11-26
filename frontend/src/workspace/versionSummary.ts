@@ -1,3 +1,4 @@
+import type { ResilienceCheck } from '../sim/contract'
 import type { ChangeGroup, VersionChanges } from './twinClient'
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -32,4 +33,19 @@ export function versionTime(startedAt: string, savedAt: string): string {
   const sameMinute = Math.abs(end.getTime() - start.getTime()) < 60_000
   const sameDay = start.toDateString() === end.toDateString()
   return sameMinute || !sameDay ? `${day} ${hm(end)}` : `${day} ${hm(start)}–${hm(end)}`
+}
+
+/**
+ * Newest resilience check per version. A version covers the revisions after the previous version up to its own
+ * (saves of one session are merged), so a check belongs to the first version at or above its revision.
+ */
+export function scoresByVersion(versions: { revision: number }[], checks: ResilienceCheck[]): Map<number, ResilienceCheck> {
+  const sorted = [...versions].sort((a, b) => a.revision - b.revision)
+  const out = new Map<number, ResilienceCheck>()
+  for (const c of [...checks].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    if (c.twinRevision === null) continue
+    const v = sorted.find((x) => x.revision >= c.twinRevision!)
+    if (v) out.set(v.revision, c)
+  }
+  return out
 }

@@ -100,6 +100,8 @@ export interface SimRequest {
   logic?: SimLogic
   /** Saved twin the request was built from (backend links the run to its revision). */
   twin?: string
+  /** Settings of a resilience check (only for /resilience/). */
+  resilience?: Partial<ResilienceConfig>
 }
 
 export interface Stat {
@@ -171,6 +173,23 @@ export interface ScenarioResult {
   eventLog?: { t: number; part: number; task: string; event: string }[]
   /** Output values of the node logic in this scenario, per node id. */
   logic?: Record<string, Record<string, number>>
+  /** Backlog against the base scenario, for scenarios that add downtimes. */
+  disruption?: OutputGap
+}
+
+/** How far a disturbed run falls behind the undisturbed one (same seeds) and when it catches up. */
+export interface OutputGap {
+  start: number
+  end: number
+  horizon: number
+  peakBacklog: Stat
+  /** Parts still missing at the horizon (last arrival or end of observation). */
+  backlogAtEnd: Stat
+  /** Seconds after the disruption until the backlog is closed; null if no replication caught up. */
+  recoveryTime: Stat | null
+  recoveredShare: number
+  /** Mean backlog over time: [seconds, parts]. */
+  curve: [number, number][]
 }
 
 export interface SimResult {
@@ -286,4 +305,101 @@ export interface LiveState {
   speed?: number
   /** People connected to this session. */
   viewers?: number
+}
+
+// ── Resilience check (weak points, stress tests, score) ──
+
+export type ComponentId = 'redundancy' | 'buffers' | 'reserve' | 'recovery'
+export type Severity = 'critical' | 'high' | 'medium'
+export type Band = 'good' | 'medium' | 'poor'
+
+export interface ResilienceConfig {
+  disruptionMinutes: number
+  disruptionStartMinutes: number
+  observeHours: number
+  stressTests: number
+  replications: number
+  targets: string[]
+  reserveWarning: number
+  reserveCritical: number
+  targetReserve: number
+  failWarning: number
+  recoveryTargetFactor: number
+  recoveryTolerance: number
+  bufferDistance: number
+  downstreamFill: number
+  weights: Record<ComponentId, number>
+  bands: { good: number; medium: number }
+  severity: { critical: number; high: number; medium: number }
+}
+
+export interface WeakPoint {
+  task: string
+  moduleId: string | null
+  label: string
+  severity: Severity
+  /** 0…1 */
+  risk: number
+  rank: number
+  reasons: { code: string; text: string }[]
+}
+
+export interface StepStructure {
+  task: string
+  moduleId: string | null
+  label: string
+  buffer: boolean
+  capacity: number
+  visits: number
+  /** Share of the capacity needed at the current arrival rate. */
+  load: number
+  reserve: number
+  singlePoint: boolean
+  buffersBefore: string[]
+  buffersAfter: string[]
+  bridgeMinutes: number
+  failChance: number
+}
+
+export interface StressTest extends OutputGap {
+  task: string
+  moduleId: string | null
+  label: string
+  disruptionMinutes: number
+  arrivalsDuringDisruption: number
+  arrivalRatePerHour: number
+}
+
+export interface ScoreComponent {
+  id: ComponentId
+  label: string
+  /** 0…100 */
+  value: number
+  weight: number
+  detail: string
+}
+
+export interface ResilienceResult {
+  contract: string
+  label: string
+  config: ResilienceConfig
+  score: { value: number; band: Band; components: ScoreComponent[] }
+  weakPoints: WeakPoint[]
+  steps: StepStructure[]
+  bottleneck: { task: string; moduleId: string | null; label: string; load: number } | null
+  stressTests: StressTest[]
+  notes: string[]
+  durationMs: number
+}
+
+export interface ResilienceCheck {
+  id: string
+  organization: string
+  twin: string | null
+  twinRevision: number | null
+  score: number
+  band: Band
+  createdAt: string
+  createdBy: string | null
+  result?: ResilienceResult
 }

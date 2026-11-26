@@ -114,6 +114,8 @@ class LiveSession(Replication):
     def _maybe_complete(self, part: _Part) -> None:
         was = part.completed_at
         super()._maybe_complete(part)
+        if len(self.stats.completions) > 20_000:  # a live run has no end; the output curve is not needed here
+            del self.stats.completions[:10_000]
         if was is None and part.completed_at is not None:
             if part.stuck:
                 self.lost += 1

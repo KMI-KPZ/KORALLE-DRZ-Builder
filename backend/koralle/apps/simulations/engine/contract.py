@@ -59,6 +59,7 @@ from .errors import ContractError, FieldError, LimitError
 from .formula import FormulaError
 from .logic import EMPTY, Logic, apply_logic, evaluate_logic, parse_logic, parse_param_changes
 from .model import Downtime, Flow, Override, ProcessGraph, Scenario, Settings, SimulationRequest, Task
+from .recovery import arrival_end, disruption_window, output_gap
 from .simulator import run_replications
 from .stats import scenario_result
 
@@ -450,13 +451,24 @@ def run(payload: Any) -> JsonDict:
     scenarios = []
     # One event budget for the whole request, split evenly; stops loops that would run for hours.
     budget = max(1, MAX_EVENTS_TOTAL // (request.settings.replications * len(request.scenarios)))
-    for scenario in request.scenarios:
+    base_reps = None
+    for i, scenario in enumerate(request.scenarios):
         graph, values = scenario_graph(request.graph, request.logic or EMPTY, scenario)
         # Common random numbers: every scenario uses the same seeds, so differences come from the change.
         reps = run_replications(graph, request.settings, max_events=budget)
         result = scenario_result(graph, reps, scenario.id, scenario.label)
         if request.logic:
             result["logic"] = values
+        if i == 0:
+            base_reps = reps
+        else:
+            window = disruption_window(scenario)
+            if window and base_reps is not None:
+                # Backlog against the first scenario until the last arrival (afterwards every backlog closes).
+                horizon = arrival_end(request.settings)
+                if request.settings.max_sim_time is not None:
+                    horizon = min(horizon, request.settings.max_sim_time)
+                result["disruption"] = output_gap(base_reps, reps, window[0], window[1], horizon)
         scenarios.append(result)
     return {
         "contract": CONTRACT,

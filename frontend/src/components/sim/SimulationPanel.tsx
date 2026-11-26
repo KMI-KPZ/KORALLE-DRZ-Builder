@@ -6,8 +6,10 @@ import { useModelStore } from '../../store/useModelStore'
 import { useApiOrgId } from '../../workspace/useWorkspaceStore'
 import { useUiStore } from '../../store/useUiStore'
 import { useLiveStore } from '../../sim/useLiveStore'
+import { runBatch } from '../../sim/actions'
 import { ChainSection } from './ChainSection'
 import { LiveSection } from './LiveSection'
+import { ResilienceSection } from './ResilienceSection'
 import { ResultsSection } from './ResultsSection'
 import { ScenarioSection, SettingsSection } from './ScenarioSection'
 
@@ -60,14 +62,12 @@ function RunBar() {
   const running = useSimStore((s) => s.running)
   const runError = useSimStore((s) => s.runError)
   const scenarios = useSimStore((s) => s.config.scenarios.length)
-  const run = useSimStore((s) => s.run)
   const org = useModelStore((s) => s.organization)
   const apiOrg = useApiOrgId()
   const schemaVersion = useModelStore((s) => s.schemaVersion)
 
   const blocked = !build.process
   const offline = engine.status !== 'online'
-  const assumed = build.steps.filter((s) => s.time.assumed || s.capacity.assumed).map((s) => s.moduleId)
   const reason = build.steps.length === 0 ? 'Keine Prozesskette' : blocked ? 'Werte fehlen (Annahmen ausgeschaltet)' : offline ? 'Dienst nicht verbunden' : ''
 
   return (
@@ -76,7 +76,7 @@ function RunBar() {
         type="button"
         className="btn btn--primary sim-run__button"
         disabled={blocked || offline || running}
-        onClick={() => build.process && void run(apiOrg, schemaVersion, build.process, assumed, `${org.name}: ${build.steps.length} Schritte`, build.logic)}
+        onClick={() => void runBatch({ build, orgId: apiOrg, orgName: org.name, schemaVersion })}
         title={reason || 'Simulation starten'}
       >
         {running ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
@@ -136,12 +136,20 @@ export function SimulationPanel() {
             <button type="button" aria-pressed={mode === 'live'} onClick={() => setMode('live')}>
               Live
             </button>
+            <button type="button" aria-pressed={mode === 'resilience'} onClick={() => setMode('resilience')}>
+              Resilienz
+            </button>
           </div>
           <OfflineHint />
         </div>
         {mode === 'live' ? (
           <>
             <LiveSection />
+            <ChainSection />
+          </>
+        ) : mode === 'resilience' ? (
+          <>
+            <ResilienceSection />
             <ChainSection />
           </>
         ) : (

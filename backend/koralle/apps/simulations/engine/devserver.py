@@ -13,6 +13,8 @@ Endpoints (organisation-scoped like the rest of the API):
     GET  /api/organizations/{org}/simulations/
     POST /api/organizations/{org}/simulations/              koralle.sim/v1 request → run
     GET  /api/organizations/{org}/simulations/{id}/
+    GET  /api/organizations/{org}/simulations/resilience/?twin=… resilience checks (without result)
+    POST /api/organizations/{org}/simulations/resilience/        request + "resilience" settings → check
     POST /api/organizations/{org}/simulations/bpmn/export/  {"process": …, "name": …} → BPMN XML
     POST /api/organizations/{org}/simulations/bpmn/import/  BPMN XML → {"process": …, "warnings": …}
     POST /api/organizations/{org}/simulations/live/              request → live session (state)
@@ -47,6 +49,7 @@ from .constants import CONTRACT, MAX_PARTS, MAX_REPLICATIONS, MAX_SCENARIOS, MAX
 from .contract import engine_info, parse_process, run
 from .errors import BpmnError, ContractError, LimitError
 from .live import create_session, delete_session, get_session
+from .resilience import assess
 
 MAX_BODY = 8 * 1024 * 1024
 MAX_RUNS_PER_ORG = 50
@@ -54,6 +57,7 @@ STREAM_PING_SECONDS = 15.0  # keeps proxies from closing an idle event stream
 ORG = r"(?P<org>[A-Za-z0-9_.-]{1,80})"
 
 _runs: dict[str, OrderedDict[str, dict[str, Any]]] = {}
+_checks: dict[str, OrderedDict[str, dict[str, Any]]] = {}
 _FAILED = object()  # marker: the error response was already sent
 _lock = threading.Lock()
 
@@ -80,9 +84,9 @@ def _summary(run_obj: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _store(org: str, run_obj: dict[str, Any]) -> None:
+def _store(org: str, run_obj: dict[str, Any], into: dict[str, OrderedDict[str, dict[str, Any]]] | None = None) -> None:
     with _lock:
-        runs = _runs.setdefault(org, OrderedDict())
+        runs = (_runs if into is None else into).setdefault(org, OrderedDict())
         runs[run_obj["id"]] = run_obj
         while len(runs) > MAX_RUNS_PER_ORG:
             runs.popitem(last=False)
@@ -183,6 +187,15 @@ class Handler(BaseHTTPRequestHandler):
                 runs = list(_runs.get(m["org"], {}).values())
             self._json(HTTPStatus.OK, {"results": [_summary(r) for r in reversed(runs)]})
             return
+        m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/resilience/?", path)
+        if m:
+            twin = re.search(r"[?&]twin=([^&]+)", self.path)
+            with _lock:
+                checks = list(_checks.get(m["org"], {}).values())
+            if twin:
+                checks = [c for c in checks if c.get("twin") == twin.group(1)]
+            self._json(HTTPStatus.OK, {"results": [{k: v for k, v in c.items() if k != "result"} for c in reversed(checks)]})
+            return
         m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/live/(?P<id>[0-9a-f-]{{36}})/stream/?", path)
         if m:
             self._live_stream(m["org"], m["id"])
@@ -229,6 +242,10 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             self._create_run(m["org"])
             return
+        m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/resilience/?", path)
+        if m:
+            self._create_check(m["org"])
+            return
         m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/bpmn/export/?", path)
         if m:
             self._export_bpmn()
@@ -265,6 +282,33 @@ class Handler(BaseHTTPRequestHandler):
         run_obj.update({"status": "succeeded", "finishedAt": _now(), "result": result})
         _store(org, run_obj)
         self._json(HTTPStatus.CREATED, run_obj)
+
+    def _create_check(self, org: str) -> None:
+        payload = self._json_body()
+        if payload is _FAILED:
+            return
+        try:
+            result = assess(payload)
+        except LimitError as exc:
+            self._error(HTTPStatus.UNPROCESSABLE_ENTITY, exc.code, exc.message)
+            return
+        except ContractError as exc:
+            self._error(HTTPStatus.BAD_REQUEST, exc.code, exc.message, [d.to_dict() for d in exc.details])
+            return
+        twin = payload.get("twin") if isinstance(payload, dict) else None
+        check = {
+            "id": str(uuid.uuid4()),
+            "organization": org,
+            "twin": twin if isinstance(twin, str) else None,
+            "twinRevision": None,
+            "score": result["score"]["value"],
+            "band": result["score"]["band"],
+            "createdAt": _now(),
+            "createdBy": None,
+            "result": result,
+        }
+        _store(org, check, _checks)
+        self._json(HTTPStatus.CREATED, check)
 
     def _create_live(self, org: str) -> None:
         payload = self._json_body()
