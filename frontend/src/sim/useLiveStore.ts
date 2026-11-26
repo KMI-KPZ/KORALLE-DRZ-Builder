@@ -1,16 +1,17 @@
 import { create } from 'zustand'
-import { SimulationApiError, simulationClient } from './client'
+import { SimulationApiError, authHeaders, simulationClient } from './client'
+import { openEventStream, type StreamHandle } from './eventStream'
 import type { LiveChange, LiveState, SimRequest } from './contract'
 
 /**
- * Live simulation: the engine keeps one session per run; this store owns the clock.
- * Every tick asks the engine to advance to `simulated time + wall time × speed`.
- * The frontend only shows the state it gets back.
+ * Live simulation. The engine owns the clock and streams the state (Server-Sent Events) to everyone
+ * connected to a session; pause, speed and interventions go to the session, so all viewers see the same
+ * run. A session can be shared with a link (`?live=<id>`). The frontend only shows what it receives.
  */
 
 export const SPEEDS = [1, 10, 60, 600, 3600] as const
-const TICK_MS = 250
 const MAX_POINTS = 600
+const JOIN_PARAM = 'live'
 
 export interface LivePoint {
   t: number
@@ -18,9 +19,9 @@ export interface LivePoint {
   inSystem: number
 }
 
-type Status = 'idle' | 'starting' | 'running' | 'paused' | 'error'
+type Status = 'idle' | 'starting' | 'connecting' | 'running' | 'paused' | 'error'
 
-/** Movements of one advance step, with the simulated span they cover and the wall time it will be shown. */
+/** Movements of one engine tick, with the simulated span they cover and the wall time it will be shown. */
 export interface MoveBatch {
   moves: { t: number; flow: string }[]
   from: number
@@ -44,24 +45,30 @@ interface LiveStore {
   state: LiveState | null
   history: LivePoint[]
   error: string | null
-  /** The engine could not keep up with the chosen speed in the last step. */
+  /** The engine could not keep up with the chosen speed in the last tick. */
   behind: boolean
   /** Show parts moving along the material flows. */
   animate: boolean
+  /** This browser joined a session someone else started. */
+  joined: boolean
   setAnimate: (v: boolean) => void
   setMode: (mode: 'batch' | 'live') => void
   start: (orgId: string, request: SimRequest) => Promise<void>
+  join: (orgId: string, sessionId: string) => void
+  /** (Re)opens the stream of the current session, e.g. after coming back to the view. */
+  connect: () => void
+  /** Closes the stream; the session keeps running for the others (and pauses itself when nobody watches). */
+  disconnect: () => void
   pause: () => void
   resume: () => void
   reset: () => Promise<void>
   setSpeed: (speed: number) => void
   change: (change: LiveChange) => Promise<void>
+  shareUrl: () => string | null
 }
 
-let timer: ReturnType<typeof setInterval> | null = null
-let inFlight = false
-let lastWall = 0
-let clock = 0
+let source: StreamHandle | null = null
+let lastMessage = 0
 
 function addPoint(history: LivePoint[], s: LiveState): LivePoint[] {
   const point = { t: s.now, throughput: s.throughputPerHour, inSystem: s.inSystem }
@@ -74,51 +81,64 @@ function addPoint(history: LivePoint[], s: LiveState): LivePoint[] {
 
 const message = (err: unknown) =>
   err instanceof SimulationApiError && err.status === 404
-    ? 'Die Live-Sitzung ist abgelaufen. Neu starten.'
+    ? 'Die Live-Sitzung ist abgelaufen oder beendet. Neu starten.'
     : err instanceof Error
       ? err.message
       : String(err)
 
-export const useLiveStore = create<LiveStore>()((set, get) => {
-  const stopTimer = () => {
-    if (timer) clearInterval(timer)
-    timer = null
+/** Session id from the page address, if the page was opened with a share link. */
+export function sessionFromUrl(): string | null {
+  try {
+    const id = new URLSearchParams(window.location.search).get(JOIN_PARAM)
+    return id && /^[0-9a-f-]{36}$/.test(id) ? id : null
+  } catch {
+    return null
   }
+}
 
-  const tick = async () => {
-    const { status, orgId, sessionId, speed, state } = get()
-    if (status !== 'running' || !orgId || !sessionId || !state || inFlight) return
+function setUrl(id: string | null) {
+  try {
+    const url = new URL(window.location.href)
+    if (id) url.searchParams.set(JOIN_PARAM, id)
+    else url.searchParams.delete(JOIN_PARAM)
+    window.history.replaceState(null, '', url)
+  } catch {
+    // Address bar not writable (sandboxed preview): sharing still works through the copy button.
+  }
+}
+
+export const useLiveStore = create<LiveStore>()((set, get) => {
+  const apply = (next: LiveState) => {
+    const prev = get().state
     const wall = performance.now()
-    const dt = Math.min(2, (wall - lastWall) / 1000)
-    lastWall = wall
-    clock = Math.max(clock, state.now) + dt * speed
-    inFlight = true
-    try {
-      const next = await simulationClient.live.advance(orgId, sessionId, clock)
-      if (get().sessionId !== sessionId) return
-      if (next.limited) clock = next.now
-      const from = state.now
-      set({ state: next, history: addPoint(get().history, next), behind: next.limited })
-      if (get().animate && next.moves.length > 0) {
-        const batch: MoveBatch = { moves: next.moves, from, to: next.now, wallMs: TICK_MS }
-        for (const fn of moveListeners) fn(batch)
-      }
-    } catch (err) {
-      stopTimer()
-      set({ status: 'error', error: message(err) })
-    } finally {
-      inFlight = false
+    const wallMs = lastMessage ? Math.min(500, wall - lastMessage) : 100
+    lastMessage = wall
+    set({
+      state: next,
+      history: addPoint(get().history, next),
+      behind: next.limited,
+      status: next.running === false ? 'paused' : 'running',
+      speed: next.speed ?? get().speed,
+      error: null,
+    })
+    if (get().animate && prev && next.moves.length > 0 && next.now > prev.now) {
+      const batch: MoveBatch = { moves: next.moves, from: prev.now, to: next.now, wallMs }
+      for (const fn of moveListeners) fn(batch)
     }
   }
 
-  const startTimer = () => {
-    stopTimer()
-    lastWall = performance.now()
-    timer = setInterval(() => void tick(), TICK_MS)
+  const close = () => {
+    source?.close()
+    source = null
+  }
+
+  const fail = (err: unknown) => {
+    close()
+    set({ status: 'error', error: message(err) })
   }
 
   return {
-    mode: 'batch',
+    mode: sessionFromUrl() ? 'live' : 'batch',
     status: 'idle',
     orgId: null,
     sessionId: null,
@@ -128,60 +148,116 @@ export const useLiveStore = create<LiveStore>()((set, get) => {
     error: null,
     behind: false,
     animate: true,
+    joined: false,
     setAnimate: (v) => set({ animate: v }),
 
     setMode: (mode) => {
-      if (mode === 'batch' && get().status === 'running') get().pause()
+      if (mode === 'batch') get().disconnect()
       set({ mode })
     },
 
     start: async (orgId, request) => {
       await get().reset()
-      set({ status: 'starting', error: null, orgId })
+      set({ status: 'starting', error: null, orgId, joined: false })
       try {
-        const state = await simulationClient.live.create(orgId, request)
-        clock = 0
-        set({ status: 'running', sessionId: state.id, state, history: addPoint([], state) })
-        startTimer()
+        const state = await simulationClient.live.create(orgId, { ...request, live: { speed: get().speed } })
+        set({ sessionId: state.id, state, history: addPoint([], state) })
+        setUrl(state.id)
+        get().connect()
       } catch (err) {
-        set({ status: 'error', error: message(err) })
+        fail(err)
       }
     },
 
+    join: (orgId, sessionId) => {
+      if (get().sessionId === sessionId && source) return
+      close()
+      set({ orgId, sessionId, joined: true, state: null, history: [], status: 'connecting', error: null })
+      get().connect()
+    },
+
+    connect: () => {
+      const { orgId, sessionId } = get()
+      if (!orgId || !sessionId || source) return
+      if (!get().state) set({ status: 'connecting' })
+      lastMessage = 0
+      const stream: StreamHandle = openEventStream(simulationClient.live.streamUrl(orgId, sessionId), {
+        headers: authHeaders,
+        onMessage: (data) => {
+          try {
+            apply(JSON.parse(data) as LiveState)
+          } catch {
+            // Ignore a malformed message; the next one carries the full state again.
+          }
+        },
+        onEvent: (event) => {
+          if (event !== 'closed') return
+          close()
+          set({ status: 'error', error: 'Die Live-Sitzung wurde beendet.' })
+        },
+        onError: async () => {
+          // Reconnect as long as the session still exists.
+          if (source !== stream) return false
+          try {
+            await simulationClient.live.get(orgId, sessionId)
+            return source === stream
+          } catch (err) {
+            if (source === stream) fail(err)
+            return false
+          }
+        },
+      })
+      source = stream
+    },
+
+    disconnect: () => close(),
+
     pause: () => {
-      stopTimer()
-      if (get().status === 'running') set({ status: 'paused' })
+      const { orgId, sessionId } = get()
+      if (!orgId || !sessionId) return
+      set({ status: 'paused' })
+      void simulationClient.live.control(orgId, sessionId, { action: 'pause' }).catch(fail)
     },
 
     resume: () => {
-      if (get().status !== 'paused') return
+      const { orgId, sessionId } = get()
+      if (!orgId || !sessionId) return
       set({ status: 'running' })
-      startTimer()
+      void simulationClient.live.control(orgId, sessionId, { action: 'resume' }).catch(fail)
     },
 
     reset: async () => {
-      stopTimer()
-      const { orgId, sessionId } = get()
-      set({ status: 'idle', sessionId: null, state: null, history: [], error: null, behind: false })
-      clock = 0
-      if (orgId && sessionId) await simulationClient.live.remove(orgId, sessionId)
+      const { orgId, sessionId, joined } = get()
+      close()
+      setUrl(null)
+      set({ status: 'idle', sessionId: null, state: null, history: [], error: null, behind: false, joined: false })
+      // Leaving a joined session does not end it for the others.
+      if (orgId && sessionId && !joined) await simulationClient.live.remove(orgId, sessionId)
     },
 
-    setSpeed: (speed) => set({ speed }),
+    setSpeed: (speed) => {
+      set({ speed })
+      const { orgId, sessionId } = get()
+      if (orgId && sessionId) void simulationClient.live.control(orgId, sessionId, { action: 'speed', speed }).catch(fail)
+    },
 
     change: async (change) => {
       const { orgId, sessionId } = get()
       if (!orgId || !sessionId) return
       try {
-        const state = await simulationClient.live.change(orgId, sessionId, change)
-        set({ state, error: null })
+        await simulationClient.live.change(orgId, sessionId, change)
       } catch (err) {
         if (err instanceof SimulationApiError && err.status === 400) set({ error: err.message })
-        else {
-          stopTimer()
-          set({ status: 'error', error: message(err) })
-        }
+        else fail(err)
       }
+    },
+
+    shareUrl: () => {
+      const id = get().sessionId
+      if (!id) return null
+      const url = new URL(window.location.href)
+      url.searchParams.set(JOIN_PARAM, id)
+      return url.toString()
     },
   }
 })

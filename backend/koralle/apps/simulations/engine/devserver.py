@@ -19,6 +19,8 @@ Endpoints (organisation-scoped like the rest of the API):
     GET  /api/organizations/{org}/simulations/live/{id}/         state
     POST /api/organizations/{org}/simulations/live/{id}/advance/ {"until": s} → state
     POST /api/organizations/{org}/simulations/live/{id}/changes/ {"kind", "task", …} → state
+    POST /api/organizations/{org}/simulations/live/{id}/control/ {"action": "pause|resume|speed", "speed"} → state
+    GET  /api/organizations/{org}/simulations/live/{id}/stream/  Server-Sent Events, one state per tick
     DELETE /api/organizations/{org}/simulations/live/{id}/
 
 There is no authentication. Do not expose it beyond a development machine
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import queue
 import re
 import threading
 import uuid
@@ -47,6 +50,7 @@ from .live import create_session, delete_session, get_session
 
 MAX_BODY = 8 * 1024 * 1024
 MAX_RUNS_PER_ORG = 50
+STREAM_PING_SECONDS = 15.0  # keeps proxies from closing an idle event stream
 ORG = r"(?P<org>[A-Za-z0-9_.-]{1,80})"
 
 _runs: dict[str, OrderedDict[str, dict[str, Any]]] = {}
@@ -101,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept, Authorization")
 
     def _send(self, status: int, body: bytes, content_type: str, extra: dict[str, str] | None = None) -> None:
         self.send_response(status)
@@ -166,6 +170,7 @@ class Handler(BaseHTTPRequestHandler):
                         "bpmnExport": True,
                         "nodeLogic": True,
                         "live": True,
+                        "liveStream": True,
                         "reference": reference.available() is not None,
                     },
                     "server": "devserver",
@@ -177,6 +182,10 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 runs = list(_runs.get(m["org"], {}).values())
             self._json(HTTPStatus.OK, {"results": [_summary(r) for r in reversed(runs)]})
+            return
+        m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/live/(?P<id>[0-9a-f-]{{36}})/stream/?", path)
+        if m:
+            self._live_stream(m["org"], m["id"])
             return
         m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/live/(?P<id>[0-9a-f-]{{36}})/?", path)
         if m:
@@ -212,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             self._create_live(m["org"])
             return
-        m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/live/(?P<id>[0-9a-f-]{{36}})/(?P<op>advance|changes)/?", path)
+        m = re.fullmatch(rf"/api/organizations/{ORG}/simulations/live/(?P<id>[0-9a-f-]{{36}})/(?P<op>advance|changes|control)/?", path)
         if m:
             self._live_op(m["org"], m["id"], m["op"])
             return
@@ -284,13 +293,52 @@ class Handler(BaseHTTPRequestHandler):
                     if isinstance(until, bool) or not isinstance(until, (int, float)):
                         raise ContractError("Ungültige Anfrage", [])
                     session.advance(float(until))
+                elif op == "control":
+                    session.control(payload)
+                    session.publish(moves=False)
                 else:
                     session.apply(payload)
-                state = session.snapshot()
+                    session.publish(moves=False)
+                state = session.snapshot(moves=op == "advance")
         except ContractError as exc:
             self._error(HTTPStatus.BAD_REQUEST, exc.code, exc.message, [d.to_dict() for d in exc.details])
             return
         self._json(HTTPStatus.OK, state)
+
+    def _live_stream(self, org: str, session_id: str) -> None:
+        session = get_session(session_id, org)
+        if session is None:
+            self._error(HTTPStatus.NOT_FOUND, "not_found", "Live-Simulation nicht gefunden oder abgelaufen.")
+            return
+        with session.lock:
+            q = session.subscribe()
+            session.publish(moves=False)  # everyone sees the new viewer count; the new viewer gets a state
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")  # nginx: pass events through at once
+        self._cors()
+        self.end_headers()
+        try:
+            while True:
+                try:
+                    message = q.get(timeout=STREAM_PING_SECONDS)
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    continue
+                if message is None:
+                    self.wfile.write(b"event: closed\ndata: {}\n\n")
+                    self.wfile.flush()
+                    break
+                self.wfile.write(f"data: {message}\n\n".encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
+        finally:
+            with session.lock:
+                session.unsubscribe(q)
+                session.publish(moves=False)
 
     def _export_bpmn(self) -> None:
         payload = self._json_body()

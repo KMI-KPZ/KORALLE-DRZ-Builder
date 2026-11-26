@@ -9,6 +9,8 @@ const TRAVEL_MS = 650
 const MAX_DOTS = 60
 /** Dots started per engine step; at high speed only a sample of the movements is shown. */
 const MAX_PER_BATCH = 24
+/** Minimum wall time between two dots on the same flow. */
+const FLOW_GAP_MS = 350
 /** How far inside the node border a dot starts and ends (px). */
 const INSET = 22
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -35,6 +37,7 @@ export function TokenLayer() {
   useEffect(() => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
     const dots: Dot[] = []
+    const lastOnFlow = new Map<string, number>()
     let frame = 0
 
     const step = () => {
@@ -90,9 +93,16 @@ export function TokenLayer() {
         }
         return { from: at(a, 1), to: at(b, -1) }
       }
-      // At high speed a flow carries several parts per step; one dot per flow and step keeps it readable.
+      // At high speed a flow carries many parts; at most one dot per flow every FLOW_GAP_MS keeps it readable.
       const seen = new Set<string>()
-      const shown = moves.filter((m) => !seen.has(m.flow) && seen.add(m.flow)).slice(0, MAX_PER_BATCH)
+      const shown = moves
+        .filter((m) => {
+          if (seen.has(m.flow) || base - (lastOnFlow.get(m.flow) ?? -Infinity) < FLOW_GAP_MS) return false
+          seen.add(m.flow)
+          lastOnFlow.set(m.flow, base)
+          return true
+        })
+        .slice(0, MAX_PER_BATCH)
       for (const m of shown) {
         if (dots.length >= MAX_DOTS) break
         const edge = edges.get(m.flow)

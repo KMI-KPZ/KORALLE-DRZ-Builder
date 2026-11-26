@@ -14,6 +14,9 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 # Path prefix for API calls when served below a sub path, e.g. /builder
 ARG VITE_API_BASE=
+# Keycloak login (optional). Without these the app asks the backend at /api/auth/config/.
+ARG VITE_AUTH_ISSUER=
+ARG VITE_AUTH_CLIENT_ID=
 RUN npm run build
 
 FROM docker.io/library/nginx:stable-alpine

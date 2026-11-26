@@ -80,3 +80,35 @@ class LiveTest(unittest.TestCase):
         s = LiveSession.from_request(request(chain(1, capacity=100), interarrival=0.01))
         s.advance(1e9)
         self.assertTrue(s.snapshot()["limited"])
+
+
+class ServerClockTest(unittest.TestCase):
+    def test_tick_follows_wall_time_and_speed(self):
+        import time
+
+        s = LiveSession.from_request(request(chain(10, 20), interarrival=30))
+        s.control({"action": "resume", "speed": 1000})
+        time.sleep(0.2)
+        self.assertTrue(s.tick())
+        self.assertGreater(s.now, 100)
+        s.control({"action": "pause"})
+        t = s.now
+        time.sleep(0.05)
+        self.assertFalse(s.tick())
+        self.assertEqual(s.now, t)
+        with self.assertRaises(ContractError):
+            s.control({"action": "speed", "speed": 0})
+
+    def test_viewers_get_states(self):
+        s = LiveSession.from_request(request(chain(10)))
+        q1, q2 = s.subscribe(), s.subscribe()
+        s.advance(60)
+        s.publish()
+        import json
+
+        state = json.loads(q1.get_nowait())
+        self.assertEqual(state["viewers"], 2)
+        self.assertEqual(json.loads(q2.get_nowait())["now"], 60)
+        s.unsubscribe(q1)
+        s.close()
+        self.assertIsNone(q2.get_nowait())

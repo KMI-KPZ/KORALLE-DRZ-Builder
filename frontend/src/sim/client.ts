@@ -1,3 +1,4 @@
+import { accessToken, useAuthStore } from '../auth/useAuthStore'
 import type { ApiErrorBody, EngineInfo, LiveChange, LiveState, SimProcess, SimRequest, SimRun } from './contract'
 
 /**
@@ -7,7 +8,7 @@ import type { ApiErrorBody, EngineInfo, LiveChange, LiveState, SimProcess, SimRe
  * `VITE_API_BASE` at build time. The client already polls runs that are
  * queued or running, so the Django/Celery version can answer with 202.
  */
-const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) ?? '').replace(/\/$/, '')
+export const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) ?? '').replace(/\/$/, '')
 
 const POLL_MS = 800
 const RUN_TIMEOUT_MS = 10 * 60 * 1000
@@ -29,15 +30,22 @@ export class SimulationApiError extends Error {
 /** The service could not be reached at all (not started, wrong proxy, offline preview). */
 export class SimulationOfflineError extends Error {}
 
+/** Authorization header with the Keycloak access token, if signed in. */
+export async function authHeaders(): Promise<Record<string, string>> {
+  const token = await accessToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 async function call(path: string, init: RequestInit = {}, timeout = REQUEST_TIMEOUT_MS): Promise<Response> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeout)
   let res: Response
   try {
+    const auth = await authHeaders()
     res = await fetch(`${API_BASE}${path}`, {
       credentials: 'include',
       ...init,
-      headers: { Accept: 'application/json', ...(init.headers ?? {}) },
+      headers: { Accept: 'application/json', ...auth, ...(init.headers ?? {}) },
       signal: ctrl.signal,
     })
   } catch (err) {
@@ -48,6 +56,7 @@ async function call(path: string, init: RequestInit = {}, timeout = REQUEST_TIME
   }
   // A proxy without upstream answers 502/503/504; a static host without API answers HTML.
   if ([502, 503, 504].includes(res.status)) throw new SimulationOfflineError('Simulationsdienst nicht erreichbar.')
+  if (res.status === 401) useAuthStore.getState().expired()
   if (!res.ok) {
     let body: { error?: ApiErrorBody } | undefined
     try {
@@ -96,7 +105,7 @@ export const simulationClient = {
 
   live: {
     base: (org: string) => `/api/organizations/${encodeURIComponent(org)}/simulations/live/`,
-    async create(org: string, request: SimRequest): Promise<LiveState> {
+    async create(org: string, request: SimRequest & { live?: { speed: number; running?: boolean } }): Promise<LiveState> {
       return json<LiveState>(
         await call(simulationClient.live.base(org), {
           method: 'POST',
@@ -123,6 +132,19 @@ export const simulationClient = {
         }),
       )
     },
+    async control(org: string, id: string, command: { action: 'pause' | 'resume' | 'speed'; speed?: number }): Promise<LiveState> {
+      return json<LiveState>(
+        await call(`${simulationClient.live.base(org)}${id}/control/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(command),
+        }),
+      )
+    },
+    async get(org: string, id: string): Promise<LiveState> {
+      return json<LiveState>(await call(`${simulationClient.live.base(org)}${id}/`))
+    },
+    streamUrl: (org: string, id: string) => `${API_BASE}${simulationClient.live.base(org)}${id}/stream/`,
     async remove(org: string, id: string): Promise<void> {
       try {
         await call(`${simulationClient.live.base(org)}${id}/`, { method: 'DELETE' })

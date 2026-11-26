@@ -1,5 +1,5 @@
-import { Pause, Play, RotateCcw, Zap } from 'lucide-react'
-import { useState, type PointerEvent } from 'react'
+import { Link2, LogOut, Pause, Play, RotateCcw, Users, Zap } from 'lucide-react'
+import { useEffect, useState, type PointerEvent } from 'react'
 import { CONTRACT, type LiveChange, type LiveChangeKind, type LiveChangeRecord } from '../../sim/contract'
 import { useSim } from '../../sim/simContext'
 import { SPEEDS, useLiveStore, type LivePoint } from '../../sim/useLiveStore'
@@ -151,8 +151,28 @@ export function LiveSection() {
   const engine = useSimStore((s) => s.engine)
   const org = useModelStore((s) => s.organization)
   const schemaVersion = useModelStore((s) => s.schemaVersion)
-  const { status, state, history, speed, error, behind, animate } = useLiveStore()
-  const { start, pause, resume, reset, setSpeed, setAnimate } = useLiveStore.getState()
+  const { status, state, history, speed, error, behind, animate, joined, sessionId } = useLiveStore()
+  const { start, pause, resume, reset, setSpeed, setAnimate, connect, shareUrl } = useLiveStore.getState()
+  const notify = useModelStore((s) => s.notify)
+
+  // Coming back to the view: listen to the session again.
+  useEffect(() => {
+    if (sessionId) connect()
+  }, [sessionId, connect])
+
+  // Steps of a shared session that this browser's model does not have (each viewer shows their own model).
+  const unknown = state ? state.tasks.filter((t) => !build.stepIds.has(t.moduleId ?? t.id)).length : 0
+
+  const copyLink = async () => {
+    const url = shareUrl()
+    if (!url) return
+    try {
+      await navigator.clipboard.writeText(url)
+      notify('Link kopiert. Wer ihn öffnet, schaut bei diesem Lauf zu und kann eingreifen.', 'success')
+    } catch {
+      notify(url, 'info')
+    }
+  }
 
   const canStart = build.process !== null && engine.status === 'online'
   const begin = () => {
@@ -183,14 +203,24 @@ export function LiveSection() {
               Weiter
             </button>
           ) : (
-            <button type="button" className="btn btn--primary" onClick={begin} disabled={!canStart || status === 'starting'}>
+            <button type="button" className="btn btn--primary" onClick={begin} disabled={!canStart || status === 'starting' || status === 'connecting'}>
               <Play size={15} aria-hidden="true" />
-              Live starten
+              {status === 'connecting' ? 'Verbinde …' : 'Live starten'}
+            </button>
+          )}
+          {state && !joined && (
+            <button type="button" className="btn" onClick={begin} title="Neu starten" aria-label="Neu starten">
+              <RotateCcw size={14} aria-hidden="true" />
             </button>
           )}
           {state && (
-            <button type="button" className="btn" onClick={begin} title="Neu starten" aria-label="Neu starten">
-              <RotateCcw size={14} aria-hidden="true" />
+            <button type="button" className="btn" onClick={() => void copyLink()} title="Link zum Zuschauen kopieren" aria-label="Link kopieren">
+              <Link2 size={14} aria-hidden="true" />
+            </button>
+          )}
+          {joined && (
+            <button type="button" className="btn" onClick={() => void reset()} title="Sitzung verlassen" aria-label="Verlassen">
+              <LogOut size={14} aria-hidden="true" />
             </button>
           )}
           <span className="live-clock" aria-live="off">
@@ -208,6 +238,12 @@ export function LiveSection() {
           <input id="live-animate" type="checkbox" checked={animate} onChange={(e) => setAnimate(e.target.checked)} />
           Teile animieren
         </label>
+        {state && (state.viewers ?? 0) > 1 && (
+          <p className="note live-viewers">
+            <Users size={13} aria-hidden="true" /> {state.viewers} schauen zu
+          </p>
+        )}
+        {unknown > 0 && <p className="note">{unknown} Schritte dieser Sitzung fehlen in deinem Modell.</p>}
         {behind && <p className="note">Engine kommt bei dieser Geschwindigkeit nicht hinterher.</p>}
         {error && (
           <div className="callout callout--error" role="alert">

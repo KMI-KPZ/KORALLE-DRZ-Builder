@@ -110,8 +110,8 @@ export function SimulationPanel() {
   useEffect(() => {
     if (engine === 'unknown') void check()
   }, [engine, check])
-  // Leaving the simulation view pauses a running live session.
-  useEffect(() => () => useLiveStore.getState().pause(), [])
+  // Leaving the simulation view stops listening; the session pauses itself when nobody watches.
+  useEffect(() => () => useLiveStore.getState().disconnect(), [])
 
   return (
     <aside className={`panel panel--right panel--sim${open ? ' is-open' : ''}`} aria-label="Simulation">

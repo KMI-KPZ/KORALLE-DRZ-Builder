@@ -209,7 +209,7 @@ export interface EngineInfo {
   status: 'ok'
   engine: EngineDescription
   limits: { parts: number; replications: number; tasks: number; scenarios: number; work: number }
-  features: { bpmnImport: boolean; bpmnExport: boolean; reference: boolean; nodeLogic?: boolean; live?: boolean }
+  features: { bpmnImport: boolean; bpmnExport: boolean; reference: boolean; nodeLogic?: boolean; live?: boolean; liveStream?: boolean }
   server?: string
 }
 
@@ -279,4 +279,9 @@ export interface LiveState {
   /** Part movements during the last advance (sampled when there are many), for the token animation. */
   moves: { t: number; flow: string }[]
   movesTotal: number
+  /** Server clock (streamed sessions). */
+  running?: boolean
+  speed?: number
+  /** People connected to this session. */
+  viewers?: number
 }

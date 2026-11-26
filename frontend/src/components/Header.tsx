@@ -3,6 +3,7 @@ import {
   Download,
   Layers,
   LibraryBig,
+  LogOut,
   Network,
   PanelRight,
   Redo2,
@@ -11,12 +12,13 @@ import {
   Upload,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useAuthStore } from '../auth/useAuthStore'
 import { CATEGORY_META, CATEGORY_ORDER, DEPENDENCY_TYPES } from '../model/catalog'
 import { useModelStore } from '../store/useModelStore'
 import { useUiStore } from '../store/useUiStore'
 import { EdgeSwatch } from './Legend'
 
-function BrandMark() {
+export function BrandMark() {
   // A small branching coral: the project's name, drawn as a dependency tree.
   return (
     <svg className="brand__mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
@@ -111,6 +113,7 @@ export function Header() {
           <span className="btn__text">Export</span>
         </button>
         <ResetButton />
+        <UserMenu />
       </div>
     </header>
   )
@@ -237,6 +240,63 @@ function ResetButton() {
               Startmodell laden
             </button>
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const ROLE_LABEL: Record<string, string> = { ADMIN: 'Admin', MANAGER: 'Manager', EMPLOYEE: 'Mitarbeiter' }
+
+function UserMenu() {
+  const user = useAuthStore((s) => s.user)
+  const logout = useAuthStore((s) => s.logout)
+  const organizations = useAuthStore((s) => s.organizations)
+  const platformAdmin = useAuthStore((s) => s.platformAdmin)
+  const own = organizations?.filter((o) => o.member !== false) ?? []
+  const [open, setOpen] = useState(false)
+  const ref = useOutsideClose(open, () => setOpen(false))
+  if (!user) return null
+  const initials = user.name
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('')
+  return (
+    <div className="popover-anchor" ref={ref}>
+      <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen(!open)} title={user.name} aria-label="Konto">
+        <span className="user-menu__avatar" aria-hidden="true">
+          {initials || '?'}
+        </span>
+        <span className="btn__text user-menu__name">{user.name}</span>
+      </button>
+      {open && (
+        <div className="popover user-menu" role="dialog" aria-label="Konto">
+          <div className="user-menu__who">
+            <strong>{user.name}</strong>
+            <span>{user.email ?? user.username}</span>
+          </div>
+          {(own.length > 0 || platformAdmin) && (
+            <ul className="user-menu__orgs">
+              {platformAdmin && (
+                <li>
+                  <span>Alle Organisationen</span>
+                  <span className="user-menu__role">Plattform-Admin</span>
+                </li>
+              )}
+              {own.map((o) => (
+                <li key={o.slug}>
+                  <span>{o.name}</span>
+                  <span className="user-menu__role">{ROLE_LABEL[o.role] ?? o.role}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button type="button" className="btn btn--small" onClick={() => void logout()}>
+            <LogOut size={14} aria-hidden="true" />
+            Abmelden
+          </button>
         </div>
       )}
     </div>

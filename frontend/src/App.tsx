@@ -9,6 +9,7 @@ import { ExportModal, ImportModal, Toast } from './components/Modals'
 import { Palette } from './components/Palette'
 import { SimulationPanel } from './components/sim/SimulationPanel'
 import { SimProvider } from './sim/SimProvider'
+import { sessionFromUrl, useLiveStore } from './sim/useLiveStore'
 import { useModelStore } from './store/useModelStore'
 import { useUiStore } from './store/useUiStore'
 
@@ -44,10 +45,23 @@ function useShortcuts() {
   }, [])
 }
 
+/** A share link (`?live=<id>`) opens the simulation view and joins the live session. */
+function useJoinFromLink() {
+  useEffect(() => {
+    const id = sessionFromUrl()
+    if (!id) return
+    const model = useModelStore.getState()
+    model.setView('simulation')
+    useLiveStore.getState().setMode('live')
+    useLiveStore.getState().join(model.organization.id, id)
+  }, [])
+}
+
 export default function App() {
   const view = useModelStore((s) => s.view)
   const modal = useUiStore((s) => s.modal)
   useShortcuts()
+  useJoinFromLink()
 
   return (
     <ReactFlowProvider>

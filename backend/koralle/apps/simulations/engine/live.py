@@ -1,13 +1,14 @@
-"""Live simulation: one replication that runs step by step while a client watches and intervenes.
+"""Live simulation: one replication that runs step by step while people watch and intervene.
 
-The client owns the clock. It asks the session to advance to a simulation time (wall time × speed) and
-receives the current state; interventions apply at the session's current time. That keeps the engine free
-of timers and works over plain HTTP polling now and a WebSocket (Django Channels) later.
+The session owns the clock: a ticker thread advances every running session by wall time × speed and pushes
+the new state to everyone subscribed (Server-Sent Events in the dev server, a WebSocket with Django Channels
+later). Interventions and pause / speed apply to the session, so everyone watching sees the same run.
+`advance()` stays available to drive a session by hand (tests, scripts).
 
     session = LiveSession.from_request(request_json)      # same process / settings / logic as a run
-    session.advance(600)                                   # simulate up to t = 600 s
+    session.control({"action": "resume", "speed": 60})    # one simulated minute per second
     session.apply({"kind": "downtime", "task": "p-lack", "duration": 900})
-    session.snapshot()
+    queue = session.subscribe()                            # JSON states, one per tick
 
 Parts arrive without end (`settings.parts` is ignored). A finite request part of the batch contract keeps
 working: `settings.interarrival`, `arrival`, `seed`, `timeSampling`, task downtimes and node logic.
@@ -16,7 +17,9 @@ working: `settings.interarrival`, `arrival`, `seed`, `timeSampling`, task downti
 from __future__ import annotations
 
 import heapq
+import json
 import math
+import queue
 import random
 import threading
 import time
@@ -40,6 +43,10 @@ OPEN_END = 1e12  # downtime without planned end
 RECENT_WINDOW = 3600.0
 MAX_STEP_MOVES = 300  # part movements reported per advance call (for the token animation)
 CHANGE_KINDS = ("downtime", "resume", "capacity", "time", "failChance", "interarrival")
+TICK_SECONDS = 0.1  # server clock resolution; one state message per tick and running session
+MAX_SPEED = 36_000.0  # 10 simulated hours per second
+NO_VIEWER_PAUSE = 30.0  # a running session without viewers pauses after this many seconds
+QUEUE_SIZE = 50  # messages buffered per viewer; a slow viewer loses old states, never new ones
 
 
 class LiveSession(Replication):
@@ -63,6 +70,13 @@ class LiveSession(Replication):
         self.moves_total = 0
         self.lock = threading.Lock()
         self.touched = time.monotonic()
+        # Server clock: simulated time = sim_anchor + (wall time − wall_anchor) × speed while running.
+        self.running = False
+        self.speed = 60.0
+        self.sim_anchor = 0.0
+        self.wall_anchor = time.monotonic()
+        self.subscribers: set[queue.Queue[str | None]] = set()
+        self.alone_since: float | None = time.monotonic()
         for n in self.nodes.values():
             for d in n.downtimes:
                 self._push(d.end, _DOWN_END, n.id)
@@ -242,9 +256,71 @@ class LiveSession(Replication):
         self.changes.append(record)
         return record
 
+    # ── server clock ─────────────────────────────────────────────────
+
+    def _anchor(self) -> None:
+        self.sim_anchor = self.now
+        self.wall_anchor = time.monotonic()
+
+    def control(self, command: Any) -> None:
+        """{"action": "pause" | "resume" | "speed", "speed": n}. Raises ContractError for invalid input."""
+        self.touched = time.monotonic()
+        action = command.get("action") if isinstance(command, dict) else None
+        if action not in ("pause", "resume", "speed"):
+            raise ContractError("Ungültiger Befehl", [FieldError("action", "erlaubt: pause, resume, speed")])
+        speed = command.get("speed")
+        if speed is not None:
+            if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0.1 <= speed <= MAX_SPEED:
+                raise ContractError("Ungültiger Befehl", [FieldError("speed", f"Zahl zwischen 0,1 und {MAX_SPEED:g}")])
+        self._anchor()
+        if speed is not None:
+            self.speed = float(speed)
+        if action == "pause":
+            self.running = False
+        elif action == "resume":
+            self.running = True
+            self.alone_since = None if self.subscribers else time.monotonic()
+
+    def tick(self) -> bool:
+        """Advances a running session to the current wall time. Returns True if the state changed."""
+        if not self.running:
+            return False
+        target = self.sim_anchor + (time.monotonic() - self.wall_anchor) * self.speed
+        self.advance(target)
+        if self.limited:
+            # The engine cannot keep up: continue from here instead of running behind for ever.
+            self._anchor()
+        return True
+
+    # ── viewers ──────────────────────────────────────────────────────
+
+    def subscribe(self) -> queue.Queue[str | None]:
+        q: queue.Queue[str | None] = queue.Queue(maxsize=QUEUE_SIZE)
+        self.subscribers.add(q)
+        self.alone_since = None
+        return q
+
+    def unsubscribe(self, q: queue.Queue[str | None]) -> None:
+        self.subscribers.discard(q)
+        if not self.subscribers:
+            self.alone_since = time.monotonic()
+
+    def publish(self, *, moves: bool = True) -> None:
+        """Sends the current state to every viewer. Without `moves`, so a state after a command does not
+        repeat the movements of the last tick."""
+        message = json.dumps(self.snapshot(moves=moves), ensure_ascii=False)
+        for q in list(self.subscribers):
+            _offer(q, message)
+
+    def close(self) -> None:
+        """Ends every viewer's stream."""
+        for q in list(self.subscribers):
+            _offer(q, None)
+        self.subscribers.clear()
+
     # ── state ────────────────────────────────────────────────────────
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self, *, moves: bool = True) -> dict[str, Any]:
         now = self.now
         st = self.stats
         flows: Counter[str] = Counter()
@@ -296,9 +372,26 @@ class LiveSession(Replication):
             "flows": [{"id": fid, "blocked": k} for fid, k in flows.items() if not fid.endswith(END_ID)],
             "changes": self.changes[-50:],
             # Movements since the previous advance (sampled when there are many).
-            "moves": self.moves,
-            "movesTotal": self.moves_total,
+            "moves": self.moves if moves else [],
+            "movesTotal": self.moves_total if moves else 0,
+            "running": self.running,
+            "speed": self.speed,
+            "viewers": len(self.subscribers),
         }
+
+
+def _offer(q: queue.Queue[str | None], message: str | None) -> None:
+    try:
+        q.put_nowait(message)
+    except queue.Full:
+        try:
+            q.get_nowait()
+        except queue.Empty:
+            pass
+        try:
+            q.put_nowait(message)
+        except queue.Full:
+            pass
 
 
 # ── sessions (in memory, for the dev server; Django keeps them in a worker) ──
@@ -311,18 +404,50 @@ _lock = threading.Lock()
 
 def _expire() -> None:
     limit = time.monotonic() - IDLE_SECONDS
-    for sid in [s for s, v in _sessions.items() if v.touched < limit]:
-        del _sessions[sid]
+    for sid in [s for s, v in _sessions.items() if v.touched < limit and not v.subscribers]:
+        _sessions.pop(sid).close()
+
+
+_ticker: threading.Thread | None = None
+
+
+def _tick_all() -> None:
+    while True:
+        started = time.monotonic()
+        with _lock:
+            sessions = list(_sessions.values())
+        for s in sessions:
+            with s.lock:
+                if s.subscribers:
+                    s.touched = started
+                elif s.running and s.alone_since is not None and started - s.alone_since > NO_VIEWER_PAUSE:
+                    # Nobody is watching: stop instead of simulating for nothing.
+                    s.control({"action": "pause"})
+                if s.tick():
+                    s.publish()
+        time.sleep(max(0.0, TICK_SECONDS - (time.monotonic() - started)))
+
+
+def _ensure_ticker() -> None:
+    global _ticker
+    with _lock:
+        if _ticker is None or not _ticker.is_alive():
+            _ticker = threading.Thread(target=_tick_all, name="koralle-live-ticker", daemon=True)
+            _ticker.start()
 
 
 def create_session(payload: Any, organization: str) -> LiveSession:
     session = LiveSession.from_request(payload, organization)
+    live = payload.get("live") if isinstance(payload, dict) else None
+    if isinstance(live, dict):
+        session.control({"action": "resume" if live.get("running", True) else "pause", "speed": live.get("speed", 60)})
     with _lock:
         _expire()
         if len(_sessions) >= MAX_SESSIONS:
             oldest = min(_sessions.values(), key=lambda s: s.touched)
-            del _sessions[oldest.id]
+            _sessions.pop(oldest.id).close()
         _sessions[session.id] = session
+    _ensure_ticker()
     return session
 
 
@@ -339,4 +464,6 @@ def delete_session(session_id: str, organization: str) -> bool:
         if s is None or s.organization != organization:
             return False
         del _sessions[session_id]
-        return True
+    with s.lock:
+        s.close()
+    return True

@@ -106,6 +106,35 @@ class DevServerTest(unittest.TestCase):
         status, _, _ = self.call("GET", f"{base}{sid}/")
         self.assertEqual(status, 404)
 
+    def test_live_stream_shared_by_viewers(self) -> None:
+        base = "/api/organizations/x/simulations/live/"
+        body = request(chain(10, 20), interarrival=30)
+        body["live"] = {"speed": 600}
+        status, _, raw = self.call("POST", base, body)
+        self.assertEqual(status, 201)
+        state = json.loads(raw)
+        self.assertTrue(state["running"])
+        sid = state["id"]
+        res = urllib.request.urlopen(self.base + f"{base}{sid}/stream/", timeout=10)
+        self.assertIn("text/event-stream", res.headers.get("Content-Type", ""))
+
+        def next_state() -> dict:
+            while True:
+                line = res.readline().decode()
+                if line.startswith("data: "):
+                    return json.loads(line[6:])
+
+        first = next_state()
+        self.assertEqual(first["viewers"], 1)
+        later = next_state()
+        self.assertGreaterEqual(later["now"], first["now"])
+        status, _, raw = self.call("POST", f"{base}{sid}/control/", {"action": "pause"})
+        self.assertFalse(json.loads(raw)["running"])
+        while next_state()["running"]:
+            pass
+        self.call("DELETE", f"{base}{sid}/")
+        res.close()
+
     def test_preflight(self) -> None:
         status, headers, _ = self.call("OPTIONS", "/api/organizations/x/simulations/")
         self.assertEqual(status, 204)
