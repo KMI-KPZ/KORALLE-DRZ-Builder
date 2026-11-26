@@ -1,8 +1,10 @@
-import { AlertTriangle, Check, CloudOff, Copy, Eye, FolderOpen, History, Loader2, Lock, PencilLine, RefreshCw, Save, Upload, Users } from 'lucide-react'
+import { AlertTriangle, Check, CloudOff, Copy, Eye, FolderOpen, History, Loader2, Lock, PencilLine, PackageCheck, RefreshCw, Save, Upload, Users } from 'lucide-react'
 import { summarizeChanges } from '../workspace/versionSummary'
 import { useEffect, useRef, useState } from 'react'
 import { useUiStore } from '../store/useUiStore'
-import { canEditTwin, usesDraft, useWorkspaceStore, type SyncState } from '../workspace/useWorkspaceStore'
+import { canEditTwin, canPublish, usesDraft, useWorkspaceStore, type SyncState } from '../workspace/useWorkspaceStore'
+import { useRegistryStore } from '../registry/useRegistryStore'
+import { useModelStore } from '../store/useModelStore'
 
 const LABEL: Record<SyncState, string> = {
   local: 'Lokal',
@@ -38,6 +40,9 @@ export function WorkspaceStatus() {
   const setModal = useUiStore((s) => s.setModal)
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
+  const [releasing, setReleasing] = useState(false)
+  const [releaseName, setReleaseName] = useState('')
+  const [releaseNote, setReleaseNote] = useState('')
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -83,6 +88,11 @@ export function WorkspaceStatus() {
         <span className="btn__text ws-status__org">{twin?.name ?? 'Kein Modell'}</span>
         {twin && (shared ? <Users size={13} aria-label="geteilt" /> : <Lock size={13} aria-label="privat" />)}
         <span className="btn__text ws-status__state">{ws.sync === 'saved' && shared ? 'Veröffentlicht' : LABEL[ws.sync]}</span>
+        {twin?.active && (
+          <span className="ws-status__active" title={`Im ${twin.active.drz} aktiv: R${twin.active.release}`}>
+            aktiv
+          </span>
+        )}
       </button>
       {open && (
         <div className="popover workspace-pop" role="dialog" aria-label="Modell und Organisation">
@@ -117,10 +127,13 @@ export function WorkspaceStatus() {
             <p className="workspace-pop__meta">Noch kein Modell.</p>
           ) : null}
 
-          {ws.sync === 'readonly' && <p className="workspace-pop__meta">Nur lesen. Änderungen als private Kopie speichern.</p>}
-          {twin && usesDraft(twin) && !ws.draft && ws.sync === 'saved' && (
-            <p className="workspace-pop__meta">Änderungen landen in deinem Entwurf, bis du veröffentlichst.</p>
+          {twin?.active && (
+            <p className="workspace-pop__meta">
+              Im {twin.active.drz} aktiv: R{twin.active.release} (Version {twin.active.revision})
+              {twin.active.revision !== null && twin.active.revision < twin.revision ? ' · veröffentlichter Stand ist neuer' : ''}
+            </p>
           )}
+          {ws.sync === 'readonly' && <p className="workspace-pop__meta">Nur lesen. Änderungen als private Kopie speichern.</p>}
           {twin && ws.draft && (
             <div className="workspace-pop__draft">
               <strong>Entwurf, nicht veröffentlicht</strong>
@@ -165,6 +178,47 @@ export function WorkspaceStatus() {
           )}
           {ws.message && <p className="workspace-pop__msg">{ws.message}</p>}
 
+          {twin && releasing && (
+            <form
+              className="workspace-pop__draft"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void useRegistryStore
+                  .getState()
+                  .releaseModel(ws.org!.slug, twin.id, { name: releaseName, note: releaseNote })
+                  .then((r) => {
+                    if (!r) return
+                    setReleasing(false)
+                    setReleaseName('')
+                    setReleaseNote('')
+                    void ws.refreshTwins()
+                  })
+              }}
+            >
+              <strong>Version {twin.revision} freigeben</strong>
+              <input className="input" placeholder="Name (optional), z. B. Ist-Stand" value={releaseName} onChange={(e) => setReleaseName(e.target.value)} aria-label="Name des Releases" />
+              <input className="input" placeholder="Notiz (optional)" value={releaseNote} onChange={(e) => setReleaseNote(e.target.value)} aria-label="Notiz zum Release" />
+              <div className="workspace-pop__actions">
+                <button type="submit" className="btn btn--small btn--primary">
+                  Freigeben
+                </button>
+                <button type="button" className="btn btn--small" onClick={() => setReleasing(false)}>
+                  Abbrechen
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--small btn--ghost"
+                  onClick={() => {
+                    setOpen(false)
+                    useModelStore.getState().setView('registry')
+                  }}
+                >
+                  Registry
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="workspace-pop__actions">
             <button type="button" className="btn btn--small btn--primary" onClick={() => openModal('models')}>
               <FolderOpen size={14} aria-hidden="true" />
@@ -174,6 +228,12 @@ export function WorkspaceStatus() {
               <button type="button" className="btn btn--small" onClick={() => void ws.createTwin(`${twin.name} (Kopie)`, 'current')}>
                 <Copy size={14} aria-hidden="true" />
                 Private Kopie
+              </button>
+            )}
+            {twin && shared && canPublish(ws.org) && !ws.draft && ws.sync === 'saved' && !releasing && (
+              <button type="button" className="btn btn--small" onClick={() => setReleasing(true)} title={`Version ${twin.revision} als Release in die Registry`}>
+                <PackageCheck size={14} aria-hidden="true" />
+                Freigeben
               </button>
             )}
             {twin?.canShare && (

@@ -43,6 +43,7 @@ export function Header() {
   const organization = useModelStore((s) => s.organization)
   // The organization the user works in (from the login); without login the model's own name.
   const orgName = useWorkspaceStore((s) => s.org?.name) ?? organization.name
+  const inWorkspace = useWorkspaceStore((s) => s.org !== null)
   const view = useModelStore((s) => s.view)
   const setView = useModelStore((s) => s.setView)
   const canUndo = useModelStore((s) => s.past.length > 0)
@@ -77,6 +78,11 @@ export function Header() {
         <button type="button" role="tab" aria-selected={view === 'simulation'} onClick={() => setView('simulation')}>
           Simulation
         </button>
+        {inWorkspace && (
+          <button type="button" role="tab" aria-selected={view === 'registry'} onClick={() => setView('registry')}>
+            Registry
+          </button>
+        )}
       </div>
 
       <div className="header__group only-narrow">

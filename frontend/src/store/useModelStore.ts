@@ -53,7 +53,7 @@ export interface Toast {
   tone: 'info' | 'success' | 'error'
 }
 
-export type View = 'canvas' | 'matrix' | 'simulation'
+export type View = 'canvas' | 'matrix' | 'simulation' | 'registry'
 
 interface ModelState {
   organization: KoralleModel['organization']

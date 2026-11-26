@@ -49,3 +49,35 @@ export function scoresByVersion(versions: { revision: number }[], checks: Resili
   }
   return out
 }
+
+interface ConfigChangeSet {
+  created?: boolean
+  scenarios?: number | Partial<Record<'added' | 'removed' | 'changed', ChangeGroup>>
+  settings?: ChangeGroup
+  resilience?: ChangeGroup
+}
+
+const SETTING_LABELS: Record<string, string> = {
+  parts: 'Teile',
+  interarrival: 'Takt',
+  arrival: 'Ankünfte',
+  replications: 'Wiederholungen',
+  seed: 'Startwert',
+  startId: 'Start',
+  endId: 'Ende',
+  useAssumptions: 'Schätzwerte',
+  assumptions: 'Schätzwerte',
+}
+
+/** Short German description of what changed between two simulation configurations. */
+export function summarizeConfigChanges(c: ConfigChangeSet): string[] {
+  if (c.created) return [`Erstellt mit ${plural(typeof c.scenarios === 'number' ? c.scenarios : 0, 'Szenario', 'Szenarien')}`]
+  const out: string[] = []
+  const sc = typeof c.scenarios === 'object' ? c.scenarios : {}
+  if (sc.added) out.push(`+ ${plural(sc.added.count, 'Szenario', 'Szenarien')}${names(sc.added)}`)
+  if (sc.removed) out.push(`− ${plural(sc.removed.count, 'Szenario', 'Szenarien')}${names(sc.removed)}`)
+  if (sc.changed) out.push(`${plural(sc.changed.count, 'Szenario', 'Szenarien')} geändert${names(sc.changed)}`)
+  if (c.settings) out.push(`Einstellungen: ${[...new Set(c.settings.names.map((n) => SETTING_LABELS[n] ?? n))].join(', ')}`)
+  if (c.resilience) out.push(`Resilienz: ${plural(c.resilience.count, 'Einstellung', 'Einstellungen')} geändert`)
+  return out.length > 0 ? out : ['Keine inhaltliche Änderung']
+}

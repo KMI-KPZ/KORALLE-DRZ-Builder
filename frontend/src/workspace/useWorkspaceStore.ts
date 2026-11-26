@@ -157,8 +157,8 @@ function applyModel(model: KoralleModel) {
 }
 
 const summaryOf = (t: TwinSummary): TwinSummary => {
-  const { id, name, revision, nodes, updated_at, updated_by, visibility, owner, mine, canEdit, canShare, canDelete, draft } = t
-  return { id, name, revision, nodes, updated_at, updated_by, visibility, owner, mine, canEdit, canShare, canDelete, draft }
+  const { id, name, revision, nodes, updated_at, updated_by, visibility, owner, mine, canEdit, canShare, canDelete, draft, active } = t
+  return { id, name, revision, nodes, updated_at, updated_by, visibility, owner, mine, canEdit, canShare, canDelete, draft, active }
 }
 
 export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {

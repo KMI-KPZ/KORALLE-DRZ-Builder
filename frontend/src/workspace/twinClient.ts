@@ -33,6 +33,8 @@ export interface TwinSummary extends Sharing {
   updated_by: string | null
   /** Own draft of this (shared) model; undefined when the backend has no drafts. */
   draft?: DraftInfo | null
+  /** A DRZ runs a release of this model. */
+  active?: { drz: string; release: number; revision: number | null } | null
 }
 
 export interface TwinDetail extends TwinSummary {

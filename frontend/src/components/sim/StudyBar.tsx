@@ -1,4 +1,6 @@
-import { Save, Trash2 } from 'lucide-react'
+import { PackageCheck, Save, Trash2 } from 'lucide-react'
+import { useRegistryStore } from '../../registry/useRegistryStore'
+import { canPublish, useWorkspaceStore } from '../../workspace/useWorkspaceStore'
 import { useState } from 'react'
 import { currentConfig, fingerprint, useStudyStore } from '../../sim/useStudyStore'
 import { useResilienceStore } from '../../sim/useResilienceStore'
@@ -19,6 +21,8 @@ export function StudyBar() {
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
   const [confirm, setConfirm] = useState(false)
+  const manager = useWorkspaceStore((s) => canPublish(s.org))
+  const twinShared = useWorkspaceStore((s) => s.twin?.visibility === 'organization')
   if (!available) return null
 
   const current = studies.find((s) => s.id === currentId)
@@ -60,6 +64,17 @@ export function StudyBar() {
         </button>
         {current && (
           <ShareButton visibility={current.visibility ?? 'private'} canShare={current.canShare} onChange={(v) => void share(orgId, current.id, v)} compact />
+        )}
+        {current && manager && twinShared && !changed && (
+          <button
+            type="button"
+            className="btn btn--icon btn--small btn--ghost"
+            title="Als Konfiguration freigeben (Registry)"
+            aria-label="Als Konfiguration freigeben"
+            onClick={() => void useRegistryStore.getState().releaseConfig(orgId, current.id)}
+          >
+            <PackageCheck size={13} />
+          </button>
         )}
         {current?.canDelete &&
           (confirm ? (

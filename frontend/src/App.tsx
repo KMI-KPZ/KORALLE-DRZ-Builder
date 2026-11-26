@@ -9,6 +9,7 @@ import { ExportModal, ImportModal, Toast } from './components/Modals'
 import { VersionsModal } from './components/VersionsModal'
 import { CompareView } from './components/sim/CompareView'
 import { ModelsModal } from './components/ModelsModal'
+import { RegistryView } from './components/registry/RegistryView'
 import { Palette } from './components/Palette'
 import { SimulationPanel } from './components/sim/SimulationPanel'
 import { SimProvider } from './sim/SimProvider'
@@ -105,11 +106,17 @@ export default function App() {
         <SimProvider>
           <div className="app">
             <Header />
-            <main className={`workspace${view === 'matrix' ? ' workspace--matrix' : ''}${view === 'simulation' ? ' workspace--sim' : ''}`}>
-              {view === 'canvas' && <Palette />}
-              {view === 'matrix' ? <DrzMatrix /> : <Canvas />}
-              {view === 'simulation' ? <SimulationPanel /> : <Inspector />}
-            </main>
+            {view === 'registry' ? (
+              <main className="workspace workspace--registry">
+                <RegistryView />
+              </main>
+            ) : (
+              <main className={`workspace${view === 'matrix' ? ' workspace--matrix' : ''}${view === 'simulation' ? ' workspace--sim' : ''}`}>
+                {view === 'canvas' && <Palette />}
+                {view === 'matrix' ? <DrzMatrix /> : <Canvas />}
+                {view === 'simulation' ? <SimulationPanel /> : <Inspector />}
+              </main>
+            )}
           </div>
           {modal === 'export' && <ExportModal />}
           {modal === 'import' && <ImportModal />}

@@ -5,6 +5,7 @@ import { twinClient, type TwinVersion } from '../workspace/twinClient'
 import { canEditTwin, useWorkspaceStore } from '../workspace/useWorkspaceStore'
 import { scoresByVersion, summarizeChanges, versionTime } from '../workspace/versionSummary'
 import { simulationClient } from '../sim/client'
+import { registryClient, type Release } from '../registry/registryClient'
 import type { ResilienceCheck } from '../sim/contract'
 import { BAND_COLOR } from '../sim/useResilienceStore'
 import { Modal } from './Modals'
@@ -19,6 +20,7 @@ export function VersionsModal() {
   const restoreVersion = useWorkspaceStore((s) => s.restoreVersion)
   const [versions, setVersions] = useState<TwinVersion[] | null>(null)
   const [checks, setChecks] = useState<ResilienceCheck[]>([])
+  const [releases, setReleases] = useState<Release[]>([])
   const [error, setError] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -36,6 +38,10 @@ export function VersionsModal() {
       .history(org.slug, twin.id)
       .then((c) => !cancelled && setChecks(c))
       .catch(() => undefined) // scores are optional
+    registryClient
+      .releases(org.slug, { kind: 'model', twin: twin.id })
+      .then((r) => !cancelled && setReleases(r))
+      .catch(() => undefined) // registry is optional
     return () => {
       cancelled = true
     }
@@ -82,6 +88,14 @@ export function VersionsModal() {
                   <History size={14} aria-hidden="true" />
                   <strong>Version {v.revision}</strong>
                   {isCurrent && <span className="versions__badge">aktuell</span>}
+                  {releases
+                    .filter((r) => r.twinRevision === v.revision)
+                    .map((r) => (
+                      <span key={r.id} className={`versions__badge${r.active ? ' reg-badge--active' : ''}`} title={r.name || undefined}>
+                        R{r.number}
+                        {r.active ? ' aktiv' : ''}
+                      </span>
+                    ))}
                   {score && (
                     <span className="versions__score" title={`Resilienz ${score.score}/100${older ? `, davor ${older.score}` : ''}`}>
                       <span className="dot" style={{ ['--c' as string]: `var(${BAND_COLOR[score.band]})` }} />
