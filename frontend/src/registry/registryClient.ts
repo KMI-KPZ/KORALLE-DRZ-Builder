@@ -4,7 +4,16 @@ import type { VersionChanges } from '../workspace/twinClient'
 
 /** Registry API (apps.registry): releases of DRZ components and the DRZ instances that run them. */
 
-export type ReleaseKind = 'model' | 'config'
+/** Model; scenarios of one model; evaluation profile (statistics and resilience rules, for every model). */
+export type ReleaseKind = 'model' | 'scenarios' | 'profile'
+
+export const KIND_LABEL: Record<ReleaseKind, string> = { model: 'Modell', scenarios: 'Szenarien', profile: 'Bewertungsprofil' }
+
+/** Part of a study configuration ({simulation, resilience}); profiles come with their payload. */
+export interface ConfigPart {
+  simulation?: Record<string, unknown>
+  resilience?: Record<string, unknown>
+}
 
 export interface ConfigChanges {
   created?: boolean
@@ -17,6 +26,8 @@ export interface Release {
   id: string
   kind: ReleaseKind
   twin: string | null
+  /** Numbers count per series: the twin for models and scenarios, the name for profiles. */
+  series: string
   seriesName: string
   number: number
   name: string
@@ -28,13 +39,17 @@ export interface Release {
   createdBy: string | null
   createdAt: string
   active: boolean
+  payload?: ConfigPart | Record<string, unknown>
+  /** Set when releasing found nothing new; the release is the newest one of the series. */
+  unchanged?: boolean
 }
 
 export interface Activation {
   id: string
   seq: number
   modelRelease: Release
-  configRelease: Release | null
+  scenarioRelease: Release | null
+  profileRelease: Release | null
   engineVersion: string
   note: string
   rollbackOf: number | null
@@ -84,13 +99,17 @@ export const registryClient = {
   },
   releaseModel: (org: string, twin: string, opts: { revision?: number; name?: string; note?: string } = {}) =>
     request<Release>(`${base(org)}releases/`, post({ kind: 'model', twin, ...opts })),
-  releaseConfig: (org: string, study: string, opts: { name?: string; note?: string } = {}) =>
-    request<Release>(`${base(org)}releases/`, post({ kind: 'config', study, ...opts })),
+  releaseScenarios: (org: string, study: string, opts: { name?: string; note?: string } = {}) =>
+    request<Release>(`${base(org)}releases/`, post({ kind: 'scenarios', study, ...opts })),
+  releaseProfile: (org: string, study: string, opts: { profile?: string; note?: string } = {}) =>
+    request<Release>(`${base(org)}releases/`, post({ kind: 'profile', study, ...opts })),
+  compatibility: (org: string, scenarios: string, model: string) =>
+    request<{ sameModel: boolean; issues: string[] }>(`${base(org)}releases/${scenarios}/compatibility/?model=${encodeURIComponent(model)}`),
   compare: (org: string, id: string, against?: string) =>
     request<Comparison>(`${base(org)}releases/${id}/compare/${against ? `?against=${encodeURIComponent(against)}` : ''}`),
   archive: (org: string, id: string, archived: boolean) => request<Release>(`${base(org)}releases/${id}/archive/`, post({ archived })),
   drz: (org: string) => request<{ results: Drz[] }>(`${base(org)}drz/`).then((r) => r.results),
-  activate: (org: string, drz: string, body: { modelRelease: string; configRelease?: string | null; note?: string }) =>
+  activate: (org: string, drz: string, body: { modelRelease: string; scenarioRelease?: string | null; profileRelease?: string | null; note?: string }) =>
     request<Drz>(`${base(org)}drz/${drz}/activate/`, post(body)),
   history: (org: string, drz: string) => request<{ results: Activation[] }>(`${base(org)}drz/${drz}/history/`).then((r) => r.results),
   rollback: (org: string, drz: string, activation: string) => request<Drz>(`${base(org)}drz/${drz}/rollback/`, post({ activation })),

@@ -3876,6 +3876,30 @@ p.live-viewers {
   font-size: 12.5px;
 }
 
+.study-bar__profile .field__label {
+  flex: none;
+  margin: 0;
+}
+
+.study-bar__release {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+}
+
+.study-bar__release > .input {
+  height: 28px;
+  font-size: 12.5px;
+}
+
+.study-bar__release .check-row {
+  flex: none;
+  font-size: 12.5px;
+}
+
 .res-score__share {
   margin-left: auto;
 }
@@ -4006,6 +4030,13 @@ p.live-viewers {
 .reg-activate__actions {
   display: flex;
   gap: 6px;
+}
+
+.reg-activate__issues {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
 }
 
 .reg-section {

@@ -21,6 +21,8 @@ import { NumberField } from './ScenarioSection'
 import { useViewPrefs } from '../../store/useViewPrefs'
 import { useSharingAvailable } from '../../sim/sharing'
 import { ShareButton } from '../ShareButton'
+import { useProfiles } from '../../registry/useProfiles'
+import { followsProfile } from '../../sim/configParts'
 
 function useRunContext(): RunContext {
   const { build } = useSim()
@@ -194,9 +196,13 @@ function Settings() {
   const reset = useResilienceStore((s) => s.resetConfig)
   const pct = (v: number) => Math.round(v * 1000) / 10
   const changed = JSON.stringify(config) !== JSON.stringify(DEFAULT_RESILIENCE)
+  // Released evaluation profile the settings follow (scores then compare across models).
+  useSimStore((s) => `${s.config.replications}:${s.config.seed}`) // re-render when the statistics change
+  const profiles = useProfiles(useApiOrgId(), useSharingAvailable())
+  const profile = profiles.find((p) => followsProfile(p.payload))
   return (
     <details className="res-settings">
-      <summary>Einstellungen{changed ? ' (angepasst)' : ''}</summary>
+      <summary>Einstellungen{profile ? ` · ${profile.seriesName} R${profile.number}` : changed ? ' (angepasst)' : ''}</summary>
       <div className="sim-grid">
         <NumberField id="res-dur" label="Ausfalldauer" unit="min" value={config.disruptionMinutes} min={1} onChange={(v) => set({ disruptionMinutes: Math.max(1, v ?? 120) })} />
         <NumberField id="res-start" label="Ausfall nach" unit="min" value={config.disruptionStartMinutes} min={0} onChange={(v) => set({ disruptionStartMinutes: Math.max(0, v ?? 60) })} />

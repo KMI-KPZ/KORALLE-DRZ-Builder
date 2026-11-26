@@ -1,7 +1,7 @@
 import { Archive, ArchiveRestore, GitCompareArrows, History, PackageCheck, Power, RotateCcw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { registryClient, type Comparison, type Release, type ReleaseKind } from '../../registry/registryClient'
-import { useRegistryStore } from '../../registry/useRegistryStore'
+import { registryClient, type Activation, type Comparison, type Release, type ReleaseKind } from '../../registry/registryClient'
+import { useRegistryStore, type ActivationParts } from '../../registry/useRegistryStore'
 import { canPublish, useWorkspaceStore } from '../../workspace/useWorkspaceStore'
 import { summarizeChanges, summarizeConfigChanges } from '../../workspace/versionSummary'
 
@@ -18,27 +18,59 @@ function ReleaseLabel({ r }: { r: Release }) {
         {r.seriesName} R{r.number}
       </strong>
       {r.name && <span> · {r.name}</span>}
-      <span className="note"> · {r.kind === 'model' ? `Version ${r.twinRevision}` : (r.summary.study ?? 'Konfiguration')}</span>
+      {r.kind === 'model' ? (
+        <span className="note"> · Version {r.twinRevision}</span>
+      ) : r.kind === 'scenarios' && r.summary.study && r.summary.study !== r.name ? (
+        <span className="note"> · {r.summary.study}</span>
+      ) : null}
     </span>
   )
 }
 
-/** The releases the DRZ runs now, how far the model moved on since, and changing the activation. */
+/** The parts an activation keeps when one of them changes. */
+const partsOf = (a: Activation | null | undefined): ActivationParts | null =>
+  a ? { modelRelease: a.modelRelease.id, scenarioRelease: a.scenarioRelease?.id ?? null, profileRelease: a.profileRelease?.id ?? null } : null
+
+/** Whether released scenarios fit a model release (same model, all stations there). */
+function useCompatibility(orgId: string, scenarios: string, model: string) {
+  const [state, setState] = useState<{ key: string; issues: string[] } | null>(null)
+  const key = `${scenarios}:${model}`
+  useEffect(() => {
+    if (!scenarios || !model) return
+    let live = true
+    registryClient
+      .compatibility(orgId, scenarios, model)
+      .then((r) => live && setState({ key, issues: r.issues }))
+      .catch(() => live && setState({ key, issues: [] }))
+    return () => {
+      live = false
+    }
+  }, [orgId, scenarios, model, key])
+  if (!scenarios || !model) return { checking: false, issues: [] as string[] }
+  return state?.key === key ? { checking: false, issues: state.issues } : { checking: true, issues: [] as string[] }
+}
+
+/** The releases the DRZ runs now (its bill of materials), how far the model moved on since, and changing it. */
 function ActiveCard({ manager, orgId }: { manager: boolean; orgId: string }) {
   const { drz, drzId, releases, activate, releaseModel } = useRegistryStore()
   const current = drz.find((d) => d.id === drzId)
   const a = current?.current
   const [editing, setEditing] = useState(false)
   const [model, setModel] = useState<string>('')
-  const [config, setConfig] = useState<string>('')
+  const [scenarios, setScenarios] = useState<string>('')
+  const [profile, setProfile] = useState<string>('')
   const [note, setNote] = useState('')
-  const models = releases.filter((r) => r.kind === 'model' && r.status === 'released')
+  const released = releases.filter((r) => r.status === 'released')
+  const models = released.filter((r) => r.kind === 'model')
   const chosenModel = models.find((r) => r.id === model)
-  const configs = releases.filter((r) => r.kind === 'config' && r.status === 'released' && r.twin && r.twin === chosenModel?.twin)
+  const scenarioOptions = released.filter((r) => r.kind === 'scenarios' && r.series === chosenModel?.series)
+  const profiles = released.filter((r) => r.kind === 'profile')
+  const fit = useCompatibility(orgId, scenarios, model)
 
   const startEdit = () => {
     setModel(a?.modelRelease.id ?? models[0]?.id ?? '')
-    setConfig(a?.configRelease?.id ?? '')
+    setScenarios(a?.scenarioRelease?.id ?? '')
+    setProfile(a?.profileRelease?.id ?? '')
     setNote('')
     setEditing(true)
   }
@@ -64,8 +96,12 @@ function ActiveCard({ manager, orgId }: { manager: boolean; orgId: string }) {
             </dd>
           </div>
           <div>
-            <dt>Konfiguration</dt>
-            <dd>{a.configRelease ? <ReleaseLabel r={a.configRelease} /> : <span className="note">Standard</span>}</dd>
+            <dt>Szenarien</dt>
+            <dd>{a.scenarioRelease ? <ReleaseLabel r={a.scenarioRelease} /> : <span className="note">keine</span>}</dd>
+          </div>
+          <div>
+            <dt>Bewertung</dt>
+            <dd>{a.profileRelease ? <ReleaseLabel r={a.profileRelease} /> : <span className="note">Standardwerte</span>}</dd>
           </div>
           <div>
             <dt>Engine</dt>
@@ -106,7 +142,7 @@ function ActiveCard({ manager, orgId }: { manager: boolean; orgId: string }) {
           className="reg-activate"
           onSubmit={(e) => {
             e.preventDefault()
-            void activate(orgId, model, config || null, note).then(() => setEditing(false))
+            void activate(orgId, { modelRelease: model, scenarioRelease: scenarios || null, profileRelease: profile || null }, note).then((ok) => ok && setEditing(false))
           }}
         >
           <label className="field">
@@ -115,8 +151,10 @@ function ActiveCard({ manager, orgId }: { manager: boolean; orgId: string }) {
               className="select"
               value={model}
               onChange={(e) => {
+                const next = models.find((r) => r.id === e.target.value)
                 setModel(e.target.value)
-                setConfig('')
+                // Scenarios stay when they belong to the same model (the check below tells whether they fit).
+                if (next?.series !== chosenModel?.series) setScenarios('')
               }}
             >
               {models.map((r) => (
@@ -128,12 +166,23 @@ function ActiveCard({ manager, orgId }: { manager: boolean; orgId: string }) {
             </select>
           </label>
           <label className="field">
-            <span className="field__label">Konfiguration</span>
-            <select className="select" value={config} onChange={(e) => setConfig(e.target.value)}>
-              <option value="">Standard</option>
-              {configs.map((r) => (
+            <span className="field__label">Szenarien</span>
+            <select className="select" value={scenarios} onChange={(e) => setScenarios(e.target.value)}>
+              <option value="">keine</option>
+              {scenarioOptions.map((r) => (
                 <option key={r.id} value={r.id}>
                   R{r.number} · {r.name || r.summary.study}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field__label">Bewertung</span>
+            <select className="select" value={profile} onChange={(e) => setProfile(e.target.value)}>
+              <option value="">Standardwerte</option>
+              {profiles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.seriesName} R{r.number}
                 </option>
               ))}
             </select>
@@ -142,8 +191,15 @@ function ActiveCard({ manager, orgId }: { manager: boolean; orgId: string }) {
             <span className="field__label">Notiz</span>
             <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="optional" />
           </label>
+          {fit.issues.length > 0 && (
+            <ul className="reg-activate__issues logic-error">
+              {fit.issues.map((i) => (
+                <li key={i}>{i}</li>
+              ))}
+            </ul>
+          )}
           <div className="reg-activate__actions">
-            <button type="submit" className="btn btn--primary" disabled={!model}>
+            <button type="submit" className="btn btn--primary" disabled={!model || fit.checking || fit.issues.length > 0}>
               Aktivieren
             </button>
             <button type="button" className="btn" onClick={() => setEditing(false)}>
@@ -171,7 +227,8 @@ function HistoryList({ manager, orgId }: { manager: boolean; orgId: string }) {
             <span className="reg-history__seq">#{h.seq}</span>
             <span className="reg-history__main">
               {h.modelRelease.seriesName} R{h.modelRelease.number}
-              {h.configRelease ? ` · Konfiguration R${h.configRelease.number}` : ''}
+              {h.scenarioRelease ? ` · Szenarien R${h.scenarioRelease.number}` : ''}
+              {h.profileRelease ? ` · ${h.profileRelease.seriesName} R${h.profileRelease.number}` : ''}
               {h.note ? <span className="note"> · {h.note}</span> : null}
             </span>
             <span className="note">
@@ -209,7 +266,7 @@ function ReleaseList({ kind, manager, orgId }: { kind: ReleaseKind; manager: boo
   const list = releases.filter((r) => r.kind === kind && (showArchived || r.status === 'released'))
   const series = useMemo(() => {
     const m = new Map<string, Release[]>()
-    for (const r of list) m.set(r.seriesName, [...(m.get(r.seriesName) ?? []), r])
+    for (const r of list) m.set(r.series, [...(m.get(r.series) ?? []), r])
     return [...m.entries()]
   }, [list])
   const archived = releases.some((r) => r.kind === kind && r.status === 'archived')
@@ -224,12 +281,13 @@ function ReleaseList({ kind, manager, orgId }: { kind: ReleaseKind; manager: boo
     }
   }
 
-  // Activating a model release keeps the configuration when it belongs to the same model.
+  // Activating one part keeps the others; scenarios stay with a model release of the same model.
   const activateRelease = (r: Release) => {
+    const now = partsOf(current)
     if (kind === 'model') {
-      const keep = current?.configRelease && current.configRelease.twin === r.twin ? current.configRelease.id : null
-      void activate(orgId, r.id, keep)
-    } else if (current) void activate(orgId, current.modelRelease.id, r.id)
+      const keep = current?.scenarioRelease && current.scenarioRelease.series === r.series ? current.scenarioRelease.id : null
+      void activate(orgId, { modelRelease: r.id, scenarioRelease: keep, profileRelease: now?.profileRelease ?? null })
+    } else if (now) void activate(orgId, { ...now, ...(kind === 'scenarios' ? { scenarioRelease: r.id } : { profileRelease: r.id }) })
   }
 
   return (
@@ -244,22 +302,30 @@ function ReleaseList({ kind, manager, orgId }: { kind: ReleaseKind; manager: boo
         )}
       </div>
       {series.length === 0 && (
-        <p className="note">{kind === 'model' ? 'Noch keine Releases. Freigeben im Modell-Menü oben rechts.' : 'Noch keine Releases. Freigeben in Simulation › Szenarien.'}</p>
+        <p className="note">{kind === 'model' ? 'Noch keine Releases. Freigeben im Modell-Menü oben rechts.' : 'Noch keine Releases. Freigeben an einer gespeicherten Studie in Simulation › Szenarien.'}</p>
       )}
-      {series.map(([name, items]) => (
-        <div key={name} className="reg-series">
-          <h4>{name}</h4>
+      {series.map(([key, items]) => (
+        <div key={key} className="reg-series">
+          <h4>{items[0].seriesName}</h4>
           <ul className="reg-releases">
             {items.map((r) => {
               const others = items.filter((x) => x.id !== r.id)
-              const fits = kind === 'model' || (current !== null && current !== undefined && current.modelRelease.twin === r.twin)
+              const fits = kind === 'model' || (!!current && (kind === 'profile' || current.modelRelease.series === r.series))
               return (
                 <li key={r.id} className={`reg-release${r.active ? ' is-active' : ''}${r.status === 'archived' ? ' is-archived' : ''}`}>
                   <div className="reg-release__main">
                     <div className="reg-release__title">
                       <strong>R{r.number}</strong>
                       {r.name && <span>{r.name}</span>}
-                      <span className="note">{kind === 'model' ? `Version ${r.twinRevision} · ${r.summary.nodes ?? 0} Bausteine` : `${r.summary.study ?? ''} · ${r.summary.scenarios ?? 0} Szenarien`}</span>
+                      <span className="note">
+                        {kind === 'model'
+                          ? `Version ${r.twinRevision} · ${r.summary.nodes ?? 0} Bausteine`
+                          : kind === 'scenarios'
+                            ? `${r.summary.study ?? ''} · ${r.summary.scenarios ?? 0} Szenarien`
+                            : r.summary.study
+                              ? `aus ${r.summary.study}`
+                              : ''}
+                      </span>
                       {r.active && <span className="versions__badge reg-badge--active">aktiv</span>}
                       {r.status === 'archived' && <span className="versions__badge">archiviert</span>}
                     </div>
@@ -335,7 +401,13 @@ function ReleaseList({ kind, manager, orgId }: { kind: ReleaseKind; manager: boo
   )
 }
 
-/** Registry: which releases the DRZ runs, its history, and all releases of models and configurations. */
+const TABS: { kind: ReleaseKind; label: string }[] = [
+  { kind: 'model', label: 'Modelle' },
+  { kind: 'scenarios', label: 'Szenarien' },
+  { kind: 'profile', label: 'Bewertungsprofile' },
+]
+
+/** Registry: which releases the DRZ runs, its history, and all releases of models, scenarios and profiles. */
 export function RegistryView() {
   const org = useWorkspaceStore((s) => s.org)
   const { drz, drzId, loading, error, load, selectDrz } = useRegistryStore()
@@ -375,12 +447,11 @@ export function RegistryView() {
         <ActiveCard manager={manager} orgId={orgId} />
         <HistoryList manager={manager} orgId={orgId} />
         <div className="segmented reg-tabs" role="tablist" aria-label="Art">
-          <button type="button" role="tab" aria-selected={tab === 'model'} onClick={() => setTab('model')}>
-            Modelle
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'config'} onClick={() => setTab('config')}>
-            Konfigurationen
-          </button>
+          {TABS.map((t) => (
+            <button key={t.kind} type="button" role="tab" aria-selected={tab === t.kind} onClick={() => setTab(t.kind)}>
+              {t.label}
+            </button>
+          ))}
         </div>
         <ReleaseList key={tab} kind={tab} manager={manager} orgId={orgId} />
       </div>

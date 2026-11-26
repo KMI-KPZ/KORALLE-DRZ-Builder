@@ -1,13 +1,98 @@
 import { PackageCheck, Save, Trash2 } from 'lucide-react'
-import { useRegistryStore } from '../../registry/useRegistryStore'
-import { canPublish, useWorkspaceStore } from '../../workspace/useWorkspaceStore'
 import { useState } from 'react'
+import type { Release } from '../../registry/registryClient'
+import { useProfiles } from '../../registry/useProfiles'
+import { useRegistryStore } from '../../registry/useRegistryStore'
+import { applyProfile, followsProfile } from '../../sim/configParts'
+import { canPublish, useWorkspaceStore } from '../../workspace/useWorkspaceStore'
 import { currentConfig, fingerprint, useStudyStore } from '../../sim/useStudyStore'
 import { useResilienceStore } from '../../sim/useResilienceStore'
 import { useSimStore } from '../../sim/useSimStore'
 import { useSharingAvailable } from '../../sim/sharing'
 import { useApiOrgId } from '../../workspace/useWorkspaceStore'
 import { ShareButton } from '../ShareButton'
+
+/** Takes over the rules of a released evaluation profile, so results compare across models. */
+function ProfilePicker({ profiles }: { profiles: Release[] }) {
+  if (profiles.length === 0) return null
+  const followed = profiles.find((p) => followsProfile(p.payload))
+  return (
+    <label className="study-bar__row study-bar__profile">
+      <span className="field__label">Bewertung</span>
+      <select
+        className="select"
+        aria-label="Bewertungsprofil"
+        value={followed?.id ?? ''}
+        onChange={(e) => {
+          const p = profiles.find((x) => x.id === e.target.value)
+          if (p) applyProfile(p.payload)
+        }}
+      >
+        {!followed && <option value="">Eigene Einstellungen</option>}
+        {profiles.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.seriesName} R{p.number}
+            {p.active ? ' · im DRZ' : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+/** Releases the parts of the saved study: its scenarios for this model and its evaluation rules as a profile. */
+function ReleaseForm({ orgId, studyId, profiles, onDone }: { orgId: string; studyId: string; profiles: Release[]; onDone: () => void }) {
+  const twin = useWorkspaceStore((s) => s.twin)
+  const shared = twin?.visibility === 'organization'
+  const [scenarios, setScenarios] = useState(shared)
+  const [withProfile, setWithProfile] = useState(true)
+  const [profile, setProfile] = useState(() => profiles.find((p) => followsProfile(p.payload))?.seriesName ?? profiles.find((p) => p.active)?.seriesName ?? 'Standard')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    setBusy(true)
+    const ok = await useRegistryStore.getState().releaseStudy(orgId, studyId, { scenarios, profile: withProfile ? profile.trim() || 'Standard' : null, note })
+    setBusy(false)
+    if (ok) onDone()
+  }
+  return (
+    <form
+      className="study-bar__release"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
+      }}
+    >
+      <label className="check-row" title={shared ? undefined : 'Erst das Modell teilen'}>
+        <input type="checkbox" checked={scenarios} disabled={!shared} onChange={(e) => setScenarios(e.target.checked)} />
+        Szenarien für {twin?.name ?? 'dieses Modell'}
+        {!shared && <span className="note"> (Modell erst teilen)</span>}
+      </label>
+      <div className="study-bar__row">
+        <label className="check-row">
+          <input type="checkbox" checked={withProfile} onChange={(e) => setWithProfile(e.target.checked)} />
+          Bewertungsprofil
+        </label>
+        <input className="input" list="profile-names" value={profile} onChange={(e) => setProfile(e.target.value)} disabled={!withProfile} aria-label="Name des Profils" />
+        <datalist id="profile-names">
+          {profiles.map((p) => (
+            <option key={p.series} value={p.seriesName} />
+          ))}
+        </datalist>
+      </div>
+      <input className="input" placeholder="Notiz (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Notiz" />
+      <div className="study-bar__row">
+        <button type="submit" className="btn btn--small btn--primary" disabled={busy || (!scenarios && !withProfile)}>
+          <PackageCheck size={13} aria-hidden="true" />
+          Freigeben
+        </button>
+        <button type="button" className="btn btn--small" onClick={onDone}>
+          Abbrechen
+        </button>
+      </div>
+    </form>
+  )
+}
 
 /** Load and save the scenarios and settings as a study; share it with the organization. */
 export function StudyBar() {
@@ -21,8 +106,9 @@ export function StudyBar() {
   const [naming, setNaming] = useState(false)
   const [name, setName] = useState('')
   const [confirm, setConfirm] = useState(false)
+  const [releasing, setReleasing] = useState(false)
   const manager = useWorkspaceStore((s) => canPublish(s.org))
-  const twinShared = useWorkspaceStore((s) => s.twin?.visibility === 'organization')
+  const profiles = useProfiles(orgId, available)
   if (!available) return null
 
   const current = studies.find((s) => s.id === currentId)
@@ -65,13 +151,15 @@ export function StudyBar() {
         {current && (
           <ShareButton visibility={current.visibility ?? 'private'} canShare={current.canShare} onChange={(v) => void share(orgId, current.id, v)} compact />
         )}
-        {current && manager && twinShared && !changed && (
+        {current && manager && (
           <button
             type="button"
             className="btn btn--icon btn--small btn--ghost"
-            title="Als Konfiguration freigeben (Registry)"
-            aria-label="Als Konfiguration freigeben"
-            onClick={() => void useRegistryStore.getState().releaseConfig(orgId, current.id)}
+            title={changed ? 'Erst speichern, dann freigeben' : 'In der Registry freigeben'}
+            aria-label="Freigeben"
+            aria-expanded={releasing}
+            disabled={changed}
+            onClick={() => setReleasing(!releasing)}
           >
             <PackageCheck size={13} />
           </button>
@@ -108,6 +196,8 @@ export function StudyBar() {
           </button>
         </form>
       )}
+      {releasing && current && !changed && <ReleaseForm orgId={orgId} studyId={current.id} profiles={profiles} onDone={() => setReleasing(false)} />}
+      <ProfilePicker profiles={profiles} />
       {changed && <span className="note">Ungespeicherte Änderungen</span>}
       {error && <span className="note logic-error">{error}</span>}
     </div>

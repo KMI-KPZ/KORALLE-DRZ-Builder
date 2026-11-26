@@ -71,13 +71,13 @@ const SETTING_LABELS: Record<string, string> = {
 
 /** Short German description of what changed between two simulation configurations. */
 export function summarizeConfigChanges(c: ConfigChangeSet): string[] {
-  if (c.created) return [`Erstellt mit ${plural(typeof c.scenarios === 'number' ? c.scenarios : 0, 'Szenario', 'Szenarien')}`]
+  if (c.created) return [typeof c.scenarios === 'number' ? `Erstellt mit ${plural(c.scenarios, 'Szenario', 'Szenarien')}` : 'Erstellt']
   const out: string[] = []
   const sc = typeof c.scenarios === 'object' ? c.scenarios : {}
   if (sc.added) out.push(`+ ${plural(sc.added.count, 'Szenario', 'Szenarien')}${names(sc.added)}`)
   if (sc.removed) out.push(`− ${plural(sc.removed.count, 'Szenario', 'Szenarien')}${names(sc.removed)}`)
   if (sc.changed) out.push(`${plural(sc.changed.count, 'Szenario', 'Szenarien')} geändert${names(sc.changed)}`)
   if (c.settings) out.push(`Einstellungen: ${[...new Set(c.settings.names.map((n) => SETTING_LABELS[n] ?? n))].join(', ')}`)
-  if (c.resilience) out.push(`Resilienz: ${plural(c.resilience.count, 'Einstellung', 'Einstellungen')} geändert`)
+  if (c.resilience) out.push(`Resilienz: ${c.resilience.count === 1 && c.resilience.names[0] === 'targets' ? 'Zielstationen' : plural(c.resilience.count, 'Einstellung', 'Einstellungen')} geändert`)
   return out.length > 0 ? out : ['Keine inhaltliche Änderung']
 }

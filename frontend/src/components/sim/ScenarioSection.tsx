@@ -164,7 +164,7 @@ function ChangeRow({ scenario, change }: { scenario: ScenarioDraft; change: Chan
           value={change.moduleId}
           onChange={(e) => set({ moduleId: e.target.value })}
         >
-          {!inChain && <option value={change.moduleId}>(nicht in der Kette)</option>}
+          {!inChain && <option value={change.moduleId}>{change.moduleId in labels ? `${labels[change.moduleId]} (nicht in der Kette)` : '(Station gibt es nicht mehr)'}</option>}
           {isParam
             ? paramNodes.map((n) => (
                 <option key={n.id} value={n.id}>
@@ -286,6 +286,10 @@ export function ScenarioSection() {
     setMenu(false)
   }
   const full = build.steps.length === 0 || scenarios.length >= max
+  // Changes the engine skips: station removed from the model or outside the chain (same rule as toScenarios).
+  const logicParams = new Set((build.logic?.nodes ?? []).flatMap((n) => Object.keys(n.params).map((k) => `${n.id}.${k}`)))
+  const skipped = (sc: ScenarioDraft) =>
+    sc.changes.filter((c) => (c.kind === 'param' ? !logicParams.has(`${c.moduleId}.${c.key}`) : !build.stepIds.has(c.moduleId))).length
 
   return (
     <section className="inspector__section" aria-labelledby="sim-scen-title">
@@ -335,6 +339,11 @@ export function ScenarioSection() {
                 <Trash2 size={13} />
               </button>
             </div>
+            {on && skipped(sc) > 0 && (
+              <span className="note logic-error">
+                {skipped(sc) === 1 ? '1 Änderung wird nicht gerechnet' : `${skipped(sc)} Änderungen werden nicht gerechnet`}
+              </span>
+            )}
             {on &&
               sc.changes.map((c) => <ChangeRow key={c.id} scenario={sc} change={c} />)}
             {on && (

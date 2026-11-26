@@ -3,6 +3,12 @@ import { useModelStore } from '../store/useModelStore'
 import { useWorkspaceStore } from '../workspace/useWorkspaceStore'
 import { registryClient, type Activation, type Drz, type Release } from './registryClient'
 
+export interface ActivationParts {
+  modelRelease: string
+  scenarioRelease: string | null
+  profileRelease: string | null
+}
+
 /** Releases of the organization and its DRZ with the current and past activations. */
 interface RegistryState {
   orgId: string | null
@@ -13,10 +19,13 @@ interface RegistryState {
   loading: boolean
   error: string | null
   load: (orgId: string) => Promise<void>
+  /** Loads once per organization (for views that only need the list, such as the profiles in the study bar). */
+  ensure: (orgId: string) => void
   selectDrz: (id: string) => Promise<void>
   releaseModel: (orgId: string, twinId: string, opts?: { revision?: number; name?: string; note?: string }) => Promise<Release | null>
-  releaseConfig: (orgId: string, studyId: string, opts?: { name?: string; note?: string }) => Promise<Release | null>
-  activate: (orgId: string, modelRelease: string, configRelease: string | null, note?: string) => Promise<void>
+  /** Releases the parts of a study: its scenarios (for the model) and/or its evaluation rules (as a profile). */
+  releaseStudy: (orgId: string, studyId: string, opts: { scenarios: boolean; profile: string | null; note?: string }) => Promise<boolean>
+  activate: (orgId: string, parts: ActivationParts, note?: string) => Promise<boolean>
   rollback: (orgId: string, activationId: string) => Promise<void>
   archive: (orgId: string, id: string, archived: boolean) => Promise<void>
 }
@@ -57,6 +66,10 @@ export const useRegistryStore = create<RegistryState>()((set, get) => {
       }
     },
 
+    ensure: (orgId) => {
+      if (get().orgId !== orgId && !get().loading) void get().load(orgId)
+    },
+
     selectDrz: async (id) => {
       set({ drzId: id })
       if (get().orgId) await loadHistory(get().orgId!, id)
@@ -74,28 +87,39 @@ export const useRegistryStore = create<RegistryState>()((set, get) => {
       }
     },
 
-    releaseConfig: async (orgId, studyId, opts) => {
+    releaseStudy: async (orgId, studyId, opts) => {
+      const done: string[] = []
       try {
-        const r = await registryClient.releaseConfig(orgId, studyId, opts)
-        set({ releases: [r, ...get().releases] })
-        notify(`Konfiguration R${r.number} erstellt.`)
-        return r
+        if (opts.scenarios) {
+          const r = await registryClient.releaseScenarios(orgId, studyId, { note: opts.note })
+          done.push(r.unchanged ? `Szenarien unverändert (R${r.number})` : `Szenarien R${r.number}`)
+          if (!r.unchanged) set({ releases: [r, ...get().releases] })
+        }
+        if (opts.profile !== null) {
+          const r = await registryClient.releaseProfile(orgId, studyId, { profile: opts.profile, note: opts.note })
+          done.push(r.unchanged ? `${r.seriesName} unverändert (R${r.number})` : `${r.seriesName} R${r.number}`)
+          if (!r.unchanged) set({ releases: [r, ...get().releases] })
+        }
+        notify(`Freigegeben: ${done.join(', ')}.`)
+        return true
       } catch (err) {
-        notify(message(err), 'error')
-        return null
+        notify(done.length > 0 ? `${done.join(', ')} freigegeben; ${message(err)}` : message(err), 'error')
+        return false
       }
     },
 
-    activate: async (orgId, modelRelease, configRelease, note) => {
+    activate: async (orgId, parts, note) => {
       const drzId = get().drzId
-      if (!drzId) return
+      if (!drzId) return false
       try {
-        await registryClient.activate(orgId, drzId, { modelRelease, configRelease, note })
+        await registryClient.activate(orgId, drzId, { ...parts, note })
         await get().load(orgId)
         refreshTwin()
         notify('Aktiviert.')
+        return true
       } catch (err) {
         notify(message(err), 'error')
+        return false
       }
     },
 
