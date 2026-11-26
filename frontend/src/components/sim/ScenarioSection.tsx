@@ -116,7 +116,7 @@ export function SettingsSection() {
       </div>
       {!expert && (config.arrival !== 'fixed' || !ACCURACY.some((a) => a.reps === config.replications)) && (
         <p className="note">
-          Experteneinstellungen aktiv:{' '}
+          Detaileinstellungen aktiv:{' '}
           {[config.arrival !== 'fixed' && 'zufällige Ankünfte', !ACCURACY.some((a) => a.reps === config.replications) && `${config.replications} Wiederholungen`].filter(Boolean).join(', ')}
         </p>
       )}

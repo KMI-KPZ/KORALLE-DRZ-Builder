@@ -146,9 +146,9 @@ export function SimulationPanel() {
               <EngineStatus />
             </div>
             <div className="sim-head-tools">
-              <label className="switch" title="Alle Einstellungen und Kennzahlen">
+              <label className="switch" title="Alle Einstellungen und Kennzahlen anzeigen">
                 <input type="checkbox" checked={expert} onChange={(e) => setExpert(e.target.checked)} />
-                <span>Experte</span>
+                <span>Details</span>
               </label>
               <button type="button" className="btn btn--icon btn--ghost panel__close" onClick={() => setOpen(false)} aria-label="Schließen">
                 <X size={16} />
