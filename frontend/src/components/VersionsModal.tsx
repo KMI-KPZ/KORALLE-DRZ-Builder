@@ -2,7 +2,7 @@ import { History, RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useUiStore } from '../store/useUiStore'
 import { twinClient, type TwinVersion } from '../workspace/twinClient'
-import { useWorkspaceStore } from '../workspace/useWorkspaceStore'
+import { canEditTwin, useWorkspaceStore } from '../workspace/useWorkspaceStore'
 import { scoresByVersion, summarizeChanges, versionTime } from '../workspace/versionSummary'
 import { simulationClient } from '../sim/client'
 import type { ResilienceCheck } from '../sim/contract'
@@ -22,7 +22,7 @@ export function VersionsModal() {
   const [error, setError] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
-  const canWrite = org?.role === 'ADMIN' || org?.role === 'MANAGER'
+  const canWrite = canEditTwin(org, twin)
   const current = twin?.revision
 
   useEffect(() => {

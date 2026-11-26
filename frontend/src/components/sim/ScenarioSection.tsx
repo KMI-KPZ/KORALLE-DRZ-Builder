@@ -1,6 +1,7 @@
 import { Copy, Plus, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { useDismiss } from '../useDismiss'
+import { StudyBar } from './StudyBar'
 import { SCENARIO_TEMPLATES, applyTemplate, type ScenarioTemplate } from '../../sim/actions'
 import { useResilienceStore } from '../../sim/useResilienceStore'
 import { useApiOrgId } from '../../workspace/useWorkspaceStore'
@@ -312,6 +313,7 @@ export function ScenarioSection() {
           )}
         </div>
       </div>
+      <StudyBar />
       {scenarios.map((sc) => {
         const on = sc.enabled !== false
         return (

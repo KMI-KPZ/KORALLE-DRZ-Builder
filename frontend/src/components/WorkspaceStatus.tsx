@@ -1,13 +1,12 @@
-import { AlertTriangle, Check, CloudOff, Eye, History, Loader2, RefreshCw, Save, Upload } from 'lucide-react'
+import { AlertTriangle, Check, CloudOff, Copy, Eye, FolderOpen, History, Loader2, Lock, RefreshCw, Save, Users } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useUiStore } from '../store/useUiStore'
-import { useModelStore } from '../store/useModelStore'
-import { useWorkspaceStore, type SyncState } from '../workspace/useWorkspaceStore'
+import { canEditTwin, useWorkspaceStore, type SyncState } from '../workspace/useWorkspaceStore'
 
 const LABEL: Record<SyncState, string> = {
   local: 'Lokal',
   loading: 'Lädt …',
-  empty: 'Nicht gespeichert',
+  empty: 'Kein Modell',
   saved: 'Gespeichert',
   dirty: 'Ungespeichert',
   saving: 'Speichert …',
@@ -57,8 +56,14 @@ export function WorkspaceStatus() {
 
   if (ws.sync === 'local' || !ws.org) return null
   const choices = ws.choices()
-  const canWrite = ws.org.role === 'ADMIN' || ws.org.role === 'MANAGER'
+  const twin = ws.twin
+  const editable = canEditTwin(ws.org, twin)
+  const shared = twin?.visibility === 'organization'
   const tone = ws.sync === 'conflict' || ws.sync === 'invalid' || ws.sync === 'error' ? ' ws-status--alert' : ''
+  const openModal = (m: 'models' | 'versions') => {
+    setOpen(false)
+    setModal(m)
+  }
 
   return (
     <div className="popover-anchor" ref={ref}>
@@ -67,10 +72,11 @@ export function WorkspaceStatus() {
         className={`btn ws-status${tone}`}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        title={`${ws.org.name}: ${LABEL[ws.sync]}`}
+        title={`${twin?.name ?? 'Kein Modell'} · ${shared ? 'geteilt' : 'privat'} · ${LABEL[ws.sync]}`}
       >
         <StatusIcon sync={ws.sync} />
-        <span className="btn__text ws-status__org">{ws.org.name}</span>
+        <span className="btn__text ws-status__org">{twin?.name ?? 'Kein Modell'}</span>
+        {twin && (shared ? <Users size={13} aria-label="geteilt" /> : <Lock size={13} aria-label="privat" />)}
         <span className="btn__text ws-status__state">{LABEL[ws.sync]}</span>
       </button>
       {open && (
@@ -91,9 +97,9 @@ export function WorkspaceStatus() {
             <h3>{ws.org.name}</h3>
           )}
 
-          {ws.twin ? (
+          {twin ? (
             <p className="workspace-pop__meta">
-              {ws.twin.name} · Version {ws.twin.revision}
+              <strong>{twin.name}</strong> · {shared ? 'geteilt' : 'privat'} · Version {twin.revision}
               {ws.savedAt && (
                 <>
                   <br />
@@ -103,30 +109,28 @@ export function WorkspaceStatus() {
               )}
             </p>
           ) : ws.sync === 'empty' ? (
-            <p className="workspace-pop__meta">Noch kein Modell gespeichert.</p>
+            <p className="workspace-pop__meta">Noch kein Modell.</p>
           ) : null}
 
-          {ws.sync === 'readonly' && <p className="workspace-pop__meta">Änderungen werden nicht gespeichert (Leserechte).</p>}
+          {ws.sync === 'readonly' && <p className="workspace-pop__meta">Nur lesen. Änderungen als private Kopie speichern.</p>}
           {ws.message && <p className="workspace-pop__msg">{ws.message}</p>}
 
           <div className="workspace-pop__actions">
-            {ws.sync === 'empty' && canWrite && (
-              <>
-                <button type="button" className="btn btn--small btn--primary" onClick={() => void ws.createFromCurrent()}>
-                  <Upload size={14} aria-hidden="true" />
-                  Modell anlegen
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--small"
-                  onClick={() => {
-                    useModelStore.getState().resetToDemo(true)
-                    void ws.createFromCurrent()
-                  }}
-                >
-                  Mit Vorlage anlegen
-                </button>
-              </>
+            <button type="button" className="btn btn--small btn--primary" onClick={() => openModal('models')}>
+              <FolderOpen size={14} aria-hidden="true" />
+              Modelle
+            </button>
+            {ws.sync === 'readonly' && twin && (
+              <button type="button" className="btn btn--small" onClick={() => void ws.createTwin(`${twin.name} (Kopie)`, 'current')}>
+                <Copy size={14} aria-hidden="true" />
+                Private Kopie
+              </button>
+            )}
+            {twin?.canShare && (
+              <button type="button" className="btn btn--small" onClick={() => void ws.shareTwin(twin.id, shared ? 'private' : 'organization')}>
+                {shared ? <Lock size={14} aria-hidden="true" /> : <Users size={14} aria-hidden="true" />}
+                {shared ? 'Privat machen' : 'Teilen'}
+              </button>
             )}
             {ws.sync === 'conflict' && (
               <>
@@ -138,21 +142,14 @@ export function WorkspaceStatus() {
                 </button>
               </>
             )}
-            {(ws.sync === 'dirty' || ws.sync === 'error') && canWrite && ws.twin && (
-              <button type="button" className="btn btn--small btn--primary" onClick={() => void ws.saveNow()}>
+            {(ws.sync === 'dirty' || ws.sync === 'error') && editable && (
+              <button type="button" className="btn btn--small" onClick={() => void ws.saveNow()}>
                 <Save size={14} aria-hidden="true" />
                 Jetzt speichern
               </button>
             )}
-            {ws.twin && (
-              <button
-                type="button"
-                className="btn btn--small"
-                onClick={() => {
-                  setOpen(false)
-                  setModal('versions')
-                }}
-              >
+            {twin && (
+              <button type="button" className="btn btn--small" onClick={() => openModal('versions')}>
                 <History size={14} aria-hidden="true" />
                 Versionen
               </button>

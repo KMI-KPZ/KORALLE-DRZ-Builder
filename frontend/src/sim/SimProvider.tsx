@@ -2,7 +2,8 @@ import { useEffect, useMemo, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { graphOf } from '../store/flow'
 import { useModelStore } from '../store/useModelStore'
-import { useApiOrgId } from '../workspace/useWorkspaceStore'
+import { useApiOrgId, useWorkspaceStore } from '../workspace/useWorkspaceStore'
+import { useStudyStore } from './useStudyStore'
 import { buildProcess } from './buildProcess'
 import type { TaskResult } from './contract'
 import { SimContext, type SimDerived } from './simContext'
@@ -23,6 +24,15 @@ export function SimProvider({ children }: { children: ReactNode }) {
   const scenarioId = useSimStore((s) => s.activeScenarioId)
 
   useEffect(() => load(orgId), [orgId, load])
+
+  // Saved studies and runs of the open model (backend with sharing only).
+  const twinId = useWorkspaceStore((s) => s.twin?.id)
+  const sharing = useSimStore((s) => s.engine.status === 'online' && s.engine.info.features.sharing === true)
+  useEffect(() => {
+    if (!twinId || !sharing) return
+    void useStudyStore.getState().load(orgId, twinId)
+    void useSimStore.getState().loadHistory(orgId, twinId)
+  }, [orgId, twinId, sharing])
 
   const build = useMemo(
     () => buildProcess(graphOf(useModelStore.getState().nodes, edges), { startId, endId, useAssumptions, assumptions }),

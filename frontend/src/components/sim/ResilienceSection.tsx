@@ -19,6 +19,8 @@ import { BacklogChart } from './BacklogChart'
 import { fmtDuration, fmtNumber } from './format'
 import { NumberField } from './ScenarioSection'
 import { useViewPrefs } from '../../store/useViewPrefs'
+import { useSharingAvailable } from '../../sim/sharing'
+import { ShareButton } from '../ShareButton'
 
 function useRunContext(): RunContext {
   const { build } = useSim()
@@ -38,6 +40,8 @@ function ScoreCard() {
   const result = useResilienceStore((s) => s.result)
   const check = useResilienceStore((s) => s.check)
   const history = useResilienceStore((s) => s.history)
+  const sharing = useSharingAvailable()
+  const orgId = useApiOrgId()
   if (!result) return null
   const { value, band, components } = result.score
   const prev = previousCheck(history, check)
@@ -51,6 +55,11 @@ function ScoreCard() {
           <span className="dot" style={{ ['--c' as string]: `var(${BAND_COLOR[band]})` }} />
           {BAND_LABEL[band]}
         </span>
+        {check?.visibility && sharing && (
+          <span className="res-score__share">
+            <ShareButton visibility={check.visibility} canShare={check.canShare} onChange={(v) => void useResilienceStore.getState().share(orgId, v)} />
+          </span>
+        )}
         {prev && (
           <span className={`sim-delta sim-delta--${diff > 0 ? 'good' : diff < 0 ? 'bad' : 'same'}`} title={`Version ${prev.twinRevision}: ${prev.score}`}>
             {diff > 0 ? '+' : diff < 0 ? '−' : '±'}

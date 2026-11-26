@@ -1,4 +1,7 @@
-import { Columns3, Download, FileCode2, TriangleAlert } from 'lucide-react'
+import { Columns3, Download, FileCode2, Link2, TriangleAlert } from 'lucide-react'
+import { useSharingAvailable } from '../../sim/sharing'
+import { ShareButton } from '../ShareButton'
+import { copyRunLink } from './runLink'
 import { useState } from 'react'
 import { simulationClient } from '../../sim/client'
 import type { ScenarioResult } from '../../sim/contract'
@@ -262,6 +265,8 @@ export function ResultsSection() {
   const [exporting, setExporting] = useState(false)
   const expert = useViewPrefs((s) => s.expert)
   const setModal = useUiStore((s) => s.setModal)
+  const sharing = useSharingAvailable()
+  const shareRun = useSimStore((s) => s.shareRun)
 
   const result = entry?.run.result
   if (!entry || !result || !scenario) return null
@@ -298,6 +303,15 @@ export function ResultsSection() {
           <span className="note">{fmtTime(entry.run.finishedAt)}</span>
         )}
       </div>
+      {sharing && entry.run.visibility && (
+        <div className="sim-actions">
+          <ShareButton visibility={entry.run.visibility} canShare={entry.run.canShare} onChange={(v) => void shareRun(orgId, entry.run.id, v)} />
+          <button type="button" className="btn btn--small" onClick={() => void copyRunLink(orgId, entry.run.id, entry.run.visibility === 'organization')}>
+            <Link2 size={13} aria-hidden="true" />
+            Link
+          </button>
+        </div>
+      )}
       {entry.assumed.length > 0 && (
         <p className="note">{entry.assumed.length} Stationen mit geschätzten Werten.</p>
       )}

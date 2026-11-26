@@ -3763,3 +3763,125 @@ p.live-viewers {
 .station-menu-btn:focus-visible {
   opacity: 1;
 }
+
+/* ── Sharing, models, studies ─────────────────────────────────────── */
+
+.share-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.share-badge.is-shared {
+  color: var(--ink);
+}
+
+.share-badge--button.is-shared {
+  background: color-mix(in srgb, var(--focus) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--focus) 35%, var(--border));
+}
+
+.ws-status svg + .ws-status__org + svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.models__section {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.models {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.models__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.models__item.is-current {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.models__main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.models__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.models__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.models__rename,
+.models__form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.models__form .input {
+  flex: 1 1 auto;
+}
+
+.models__form .select {
+  width: auto;
+}
+
+.study-bar {
+  display: grid;
+  gap: 6px;
+}
+
+.study-bar__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.study-bar__row .select,
+.study-bar__row .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  font-size: 12.5px;
+}
+
+.res-score__share {
+  margin-left: auto;
+}
+
+@media (max-width: 600px) {
+  .models__item {
+    flex-wrap: wrap;
+  }
+}

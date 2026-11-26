@@ -1,5 +1,5 @@
 import { accessToken, useAuthStore } from '../auth/useAuthStore'
-import type { ApiErrorBody, EngineInfo, LiveChange, LiveState, ResilienceCheck, SimProcess, SimRequest, SimRun } from './contract'
+import type { ApiErrorBody, EngineInfo, LiveChange, LiveState, ResilienceCheck, RunSummary, SimProcess, SimRequest, SimRun, Study } from './contract'
 
 /**
  * HTTP client for the simulation endpoints of the backend.
@@ -103,6 +103,57 @@ export const simulationClient = {
     return run
   },
 
+  runs: {
+    base: (org: string) => `/api/organizations/${encodeURIComponent(org)}/simulations/`,
+    async list(org: string, twin: string): Promise<RunSummary[]> {
+      const res = await call(`${simulationClient.runs.base(org)}?twin=${encodeURIComponent(twin)}`)
+      return (await json<{ results: RunSummary[] }>(res)).results
+    },
+    async get(org: string, id: string): Promise<SimRun> {
+      return json<SimRun>(await call(`${simulationClient.runs.base(org)}${id}/`))
+    },
+    async share(org: string, id: string, visibility: 'private' | 'organization'): Promise<RunSummary> {
+      return json<RunSummary>(
+        await call(`${simulationClient.runs.base(org)}${id}/share/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visibility }) }),
+      )
+    },
+    async rename(org: string, id: string, label: string): Promise<SimRun> {
+      return json<SimRun>(
+        await call(`${simulationClient.runs.base(org)}${id}/`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) }),
+      )
+    },
+    async remove(org: string, id: string): Promise<void> {
+      await call(`${simulationClient.runs.base(org)}${id}/`, { method: 'DELETE' })
+    },
+  },
+
+  studies: {
+    base: (org: string) => `/api/organizations/${encodeURIComponent(org)}/simulations/studies/`,
+    async list(org: string, twin: string): Promise<Study[]> {
+      const res = await call(`${simulationClient.studies.base(org)}?twin=${encodeURIComponent(twin)}`)
+      return (await json<{ results: Study[] }>(res)).results
+    },
+    async get(org: string, id: string): Promise<Study> {
+      return json<Study>(await call(`${simulationClient.studies.base(org)}${id}/`))
+    },
+    async create(org: string, body: { twin: string; name: string; config: Study['config'] }): Promise<Study> {
+      return json<Study>(await call(simulationClient.studies.base(org), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))
+    },
+    async update(org: string, id: string, body: { name?: string; config?: Study['config'] }): Promise<Study> {
+      return json<Study>(
+        await call(`${simulationClient.studies.base(org)}${id}/`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      )
+    },
+    async share(org: string, id: string, visibility: 'private' | 'organization'): Promise<Study> {
+      return json<Study>(
+        await call(`${simulationClient.studies.base(org)}${id}/share/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visibility }) }),
+      )
+    },
+    async remove(org: string, id: string): Promise<void> {
+      await call(`${simulationClient.studies.base(org)}${id}/`, { method: 'DELETE' })
+    },
+  },
+
   resilience: {
     base: (org: string) => `/api/organizations/${encodeURIComponent(org)}/simulations/resilience/`,
     async check(org: string, request: SimRequest): Promise<ResilienceCheck> {
@@ -112,6 +163,11 @@ export const simulationClient = {
           { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) },
           RUN_TIMEOUT_MS,
         ),
+      )
+    },
+    async share(org: string, id: string, visibility: 'private' | 'organization'): Promise<ResilienceCheck> {
+      return json<ResilienceCheck>(
+        await call(`${simulationClient.resilience.base(org)}${id}/share/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ visibility }) }),
       )
     },
     async history(org: string, twin: string): Promise<ResilienceCheck[]> {

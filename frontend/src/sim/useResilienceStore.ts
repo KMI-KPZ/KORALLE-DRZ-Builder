@@ -48,6 +48,7 @@ interface ResilienceState {
   resetConfig: () => void
   run: (orgId: string, schemaVersion: string, process: SimProcess, label: string, logic?: SimLogic) => Promise<void>
   loadHistory: (orgId: string, twinId: string) => Promise<void>
+  share: (orgId: string, visibility: 'private' | 'organization') => Promise<void>
 }
 
 const storageKey = (org: string) => `koralle.resilience.config.v1.${org}`
@@ -139,6 +140,18 @@ export const useResilienceStore = create<ResilienceState>()((set, get) => ({
       const details = err instanceof SimulationApiError ? err.details.map((d) => `${d.path}: ${d.message}`) : []
       if (err instanceof SimulationOfflineError) void useSimStore.getState().checkEngine()
       set({ status: 'error', error: { message: err instanceof Error ? err.message : String(err), details } })
+    }
+  },
+
+  share: async (orgId, visibility) => {
+    const check = get().check
+    if (!check) return
+    try {
+      const s = await simulationClient.resilience.share(orgId, check.id, visibility)
+      const merged = { ...check, visibility: s.visibility, canShare: s.canShare }
+      set({ check: merged, history: get().history.map((h) => (h.id === check.id ? { ...h, visibility: s.visibility, canShare: s.canShare } : h)) })
+    } catch (err) {
+      set({ error: { message: err instanceof Error ? err.message : String(err), details: [] } })
     }
   },
 

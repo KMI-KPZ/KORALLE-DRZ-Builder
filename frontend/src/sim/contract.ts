@@ -206,7 +206,17 @@ export interface SimResult {
 
 export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed'
 
-export interface SimRun {
+/** Private or shared, and what the caller may do (backend, organizations/sharing.py). */
+export interface SharingInfo {
+  visibility?: 'private' | 'organization'
+  owner?: string | null
+  mine?: boolean
+  canEdit?: boolean
+  canShare?: boolean
+  canDelete?: boolean
+}
+
+export interface SimRun extends SharingInfo {
   id: string
   organization: string
   status: RunStatus
@@ -214,8 +224,37 @@ export interface SimRun {
   createdAt: string
   startedAt?: string
   finishedAt?: string
+  twin?: string | null
+  twinRevision?: number | null
+  /** Request the run was made from (detail only). */
+  request?: SimRequest
   result?: SimResult
   error?: ApiErrorBody
+}
+
+/** A run in the list, without result. */
+export interface RunSummary extends SharingInfo {
+  id: string
+  status: RunStatus
+  label: string
+  twin: string | null
+  twinRevision?: number | null
+  createdAt: string
+  finishedAt?: string | null
+  createdBy?: string | null
+  scenarios: { id: string; label: string; throughputPerHour: number | null; leadTime: number | null }[]
+}
+
+/** Saved scenarios and settings of a model. */
+export interface Study extends SharingInfo {
+  id: string
+  twin: string
+  name: string
+  scenarios: number
+  createdAt: string
+  updatedAt: string
+  updatedBy: string | null
+  config?: { simulation?: object; resilience?: object }
 }
 
 export interface EngineDescription {
@@ -230,7 +269,7 @@ export interface EngineInfo {
   status: 'ok'
   engine: EngineDescription
   limits: { parts: number; replications: number; tasks: number; scenarios: number; work: number }
-  features: { bpmnImport: boolean; bpmnExport: boolean; reference: boolean; nodeLogic?: boolean; live?: boolean; liveStream?: boolean }
+  features: { bpmnImport: boolean; bpmnExport: boolean; reference: boolean; nodeLogic?: boolean; live?: boolean; liveStream?: boolean; persistence?: boolean; sharing?: boolean }
   server?: string
 }
 
@@ -392,7 +431,7 @@ export interface ResilienceResult {
   durationMs: number
 }
 
-export interface ResilienceCheck {
+export interface ResilienceCheck extends SharingInfo {
   id: string
   organization: string
   twin: string | null

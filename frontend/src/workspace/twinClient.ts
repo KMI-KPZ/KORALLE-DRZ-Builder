@@ -1,11 +1,25 @@
 import type { KoralleModel } from '../model/types'
 import { API_BASE, authHeaders } from '../sim/client'
 
-/** Twin API of the backend: the organization's saved model, validated by Pydantic on the server. */
-export interface TwinSummary {
+/** Twin API of the backend: the organization's saved models, validated by Pydantic on the server. */
+
+export type Visibility = 'private' | 'organization'
+
+/** Who may do what with a saved item (computed by the backend, organizations/sharing.py). */
+export interface Sharing {
+  visibility: Visibility
+  owner?: string | null
+  mine?: boolean
+  canEdit?: boolean
+  canShare?: boolean
+  canDelete?: boolean
+}
+
+export interface TwinSummary extends Sharing {
   id: string
   name: string
   revision: number
+  nodes?: number
   updated_at: string
   updated_by: string | null
 }
@@ -76,8 +90,18 @@ const base = (org: string) => `/api/organizations/${encodeURIComponent(org)}/twi
 export const twinClient = {
   list: (org: string) => request<{ results: TwinSummary[] }>(base(org)).then((r) => r.results),
   get: (org: string, id: string) => request<TwinDetail>(`${base(org)}${id}/`),
-  create: (org: string, name: string, model: KoralleModel) =>
-    request<TwinDetail>(base(org), { method: 'POST', body: JSON.stringify({ name, model }) }),
+  create: (org: string, name: string, model: KoralleModel, visibility: Visibility = 'private') =>
+    request<TwinDetail>(base(org), { method: 'POST', body: JSON.stringify({ name, model, visibility }) }),
+  rename: (org: string, id: string, name: string) =>
+    request<TwinDetail>(`${base(org)}${id}/`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  share: (org: string, id: string, visibility: Visibility) =>
+    request<TwinSummary>(`${base(org)}${id}/share/`, { method: 'POST', body: JSON.stringify({ visibility }) }),
+  duplicate: (org: string, id: string, name: string) =>
+    request<TwinDetail>(`${base(org)}${id}/duplicate/`, { method: 'POST', body: JSON.stringify({ name }) }),
+  remove: async (org: string, id: string) => {
+    const res = await fetch(`${API_BASE}${base(org)}${id}/`, { method: 'DELETE', headers: await authHeaders() })
+    if (!res.ok && res.status !== 204) throw new TwinApiError(res.status, 'http_error', `HTTP ${res.status}`)
+  },
   versions: (org: string, id: string) =>
     request<{ results: TwinVersion[] }>(`${base(org)}${id}/versions/`).then((r) => r.results),
   /** Saves an earlier version as the newest; `current` is the revision the editor shows. */

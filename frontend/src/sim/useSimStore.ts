@@ -10,6 +10,7 @@ import {
   type SimOverride,
   type SimParamChange,
   type SimProcess,
+  type RunSummary,
   type SimRequest,
   type SimRun,
   type SimScenario,
@@ -100,6 +101,14 @@ interface SimState {
   runs: RunEntry[]
   activeRunId: string | null
   activeScenarioId: string | null
+  /** Saved runs of the open model the user may see (own and shared), newest first. */
+  history: RunSummary[]
+  loadHistory: (orgId: string, twinId: string) => Promise<void>
+  /** Loads a saved run (e.g. from the list or a link) and shows it. */
+  openRun: (orgId: string, runId: string) => Promise<void>
+  shareRun: (orgId: string, runId: string, visibility: 'private' | 'organization') => Promise<void>
+  /** Replaces the editable configuration (e.g. from a saved study). */
+  replaceConfig: (config: Partial<SimConfig>) => void
 
   load: (orgId: string) => void
   setConfig: (patch: Partial<SimConfig>) => void
@@ -195,11 +204,48 @@ export const useSimStore = create<SimState>()((set, get) => {
     runs: [],
     activeRunId: null,
     activeScenarioId: null,
+    history: [],
 
     load: (orgId) => {
       if (get().orgId === orgId) return
-      set({ orgId, config: readConfig(orgId), runs: [], activeRunId: null, activeScenarioId: null, runError: null })
+      set({ orgId, config: readConfig(orgId), runs: [], history: [], activeRunId: null, activeScenarioId: null, runError: null })
     },
+
+    loadHistory: async (orgId, twinId) => {
+      try {
+        set({ history: await simulationClient.runs.list(orgId, twinId) })
+      } catch {
+        set({ history: [] }) // dev server without persistence, offline
+      }
+    },
+
+    openRun: async (orgId, runId) => {
+      const existing = get().runs.find((r) => r.run.id === runId)
+      if (existing) return get().setActiveRun(runId)
+      try {
+        const run = await simulationClient.runs.get(orgId, runId)
+        const request = run.request ?? ({ contract: CONTRACT, process: { tasks: [], flows: [] }, settings: { parts: 0, interarrival: 1, replications: 1, seed: 1 }, scenarios: [] } as SimRequest)
+        const assumed = Array.isArray(request.model?.assumedModules) ? (request.model.assumedModules as string[]) : []
+        set({ runs: [{ run, request, assumed }, ...get().runs].slice(0, MAX_RUNS) })
+        get().setActiveRun(runId)
+      } catch (err) {
+        set({ runError: { message: err instanceof Error ? err.message : String(err), details: [] } })
+      }
+    },
+
+    shareRun: async (orgId, runId, visibility) => {
+      try {
+        const s = await simulationClient.runs.share(orgId, runId, visibility)
+        set({
+          history: get().history.map((h) => (h.id === runId ? { ...h, ...s } : h)),
+          runs: get().runs.map((r) => (r.run.id === runId ? { ...r, run: { ...r.run, visibility: s.visibility, canShare: s.canShare, canEdit: s.canEdit } } : r)),
+        })
+      } catch (err) {
+        set({ runError: { message: err instanceof Error ? err.message : String(err), details: [] } })
+      }
+    },
+
+    replaceConfig: (config) => patchConfig((c) => ({ ...DEFAULT_CONFIG, ...c, ...config, assumptions: { ...DEFAULT_CONFIG.assumptions, ...(config.assumptions ?? c.assumptions) } })),
 
     setConfig: (patch) => patchConfig((c) => ({ ...c, ...patch })),
 
@@ -263,7 +309,23 @@ export const useSimStore = create<SimState>()((set, get) => {
         const entry: RunEntry = { run, request, assumed }
         const prevScenario = get().activeScenarioId
         const scenarioIds = run.result?.scenarios.map((s) => s.id) ?? []
+        const summary: RunSummary = {
+          id: run.id,
+          status: run.status,
+          label: run.label,
+          twin: run.twin ?? null,
+          twinRevision: run.twinRevision,
+          createdAt: run.createdAt,
+          finishedAt: run.finishedAt,
+          visibility: run.visibility,
+          mine: run.mine ?? true,
+          canShare: run.canShare,
+          canEdit: run.canEdit,
+          canDelete: run.canDelete,
+          scenarios: (run.result?.scenarios ?? []).map((s) => ({ id: s.id, label: s.label, throughputPerHour: s.kpis.throughputPerHour.mean, leadTime: s.kpis.leadTime.mean })),
+        }
         set({
+          history: run.twin ? [summary, ...get().history.filter((h) => h.id !== run.id)] : get().history,
           runs: [entry, ...get().runs].slice(0, MAX_RUNS),
           activeRunId: run.id,
           activeScenarioId: prevScenario && scenarioIds.includes(prevScenario) ? prevScenario : (scenarioIds[0] ?? null),

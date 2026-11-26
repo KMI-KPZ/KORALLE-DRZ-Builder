@@ -11,6 +11,7 @@ import { runBatch } from '../../sim/actions'
 import { ChainSection } from './ChainSection'
 import { LiveSection } from './LiveSection'
 import { Guide } from './Guide'
+import { RunHistory } from './RunHistory'
 import { ResilienceAction, ResilienceSection } from './ResilienceSection'
 import { ResultsSection } from './ResultsSection'
 import { ScenarioSection, SettingsSection } from './ScenarioSection'
@@ -180,6 +181,7 @@ export function SimulationPanel() {
         ) : (
           <>
             <ScenarioSection />
+            <RunHistory />
             <ResultsSection />
             <SettingsSection />
             <ChainSection />

@@ -8,9 +8,12 @@ import { DrzMatrix } from './components/matrix/DrzMatrix'
 import { ExportModal, ImportModal, Toast } from './components/Modals'
 import { VersionsModal } from './components/VersionsModal'
 import { CompareView } from './components/sim/CompareView'
+import { ModelsModal } from './components/ModelsModal'
 import { Palette } from './components/Palette'
 import { SimulationPanel } from './components/sim/SimulationPanel'
 import { SimProvider } from './sim/SimProvider'
+import { useSimStore } from './sim/useSimStore'
+import { runFromUrl } from './components/sim/runLink'
 import { orgFromUrl, sessionFromUrl, useLiveStore } from './sim/useLiveStore'
 import { useAuthStore } from './auth/useAuthStore'
 import { apiOrgId, useWorkspaceStore } from './workspace/useWorkspaceStore'
@@ -70,11 +73,31 @@ function useJoinFromLink() {
   }, [authStatus, wsOrg])
 }
 
+/** A run link (`?run=<id>`) opens the simulation with that run, once the model is loaded. */
+function useRunFromLink() {
+  const twin = useWorkspaceStore((s) => s.twin?.id)
+  const online = useSimStore((s) => s.engine.status === 'online')
+  const done = useRef(false)
+  useEffect(() => {
+    if (runFromUrl() && useSimStore.getState().engine.status === 'unknown') void useSimStore.getState().checkEngine()
+  }, [])
+  useEffect(() => {
+    if (done.current) return
+    const id = runFromUrl()
+    if (!id || !twin || !online) return
+    done.current = true
+    useModelStore.getState().setView('simulation')
+    useLiveStore.getState().setMode('batch')
+    void useSimStore.getState().openRun(apiOrgId(), id)
+  }, [twin, online])
+}
+
 export default function App() {
   const view = useModelStore((s) => s.view)
   const modal = useUiStore((s) => s.modal)
   useShortcuts()
   useJoinFromLink()
+  useRunFromLink()
 
   return (
     <ReactFlowProvider>
@@ -92,6 +115,7 @@ export default function App() {
           {modal === 'import' && <ImportModal />}
           {modal === 'versions' && <VersionsModal />}
           {modal === 'compare' && <CompareView />}
+          {modal === 'models' && <ModelsModal />}
           <Toast />
         </SimProvider>
       </DerivedProvider>
