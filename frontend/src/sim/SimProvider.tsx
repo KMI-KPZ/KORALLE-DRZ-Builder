@@ -2,6 +2,7 @@ import { useEffect, useMemo, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { graphOf } from '../store/flow'
 import { useModelStore } from '../store/useModelStore'
+import { useApiOrgId } from '../workspace/useWorkspaceStore'
 import { buildProcess } from './buildProcess'
 import type { TaskResult } from './contract'
 import { SimContext, type SimDerived } from './simContext'
@@ -9,7 +10,7 @@ import { activeRun, useSimStore } from './useSimStore'
 
 /** Derives the simulated chain from the model (structure only) and joins it with the active result. */
 export function SimProvider({ children }: { children: ReactNode }) {
-  const orgId = useModelStore((s) => s.organization.id)
+  const orgId = useApiOrgId()
   const dataList = useModelStore(useShallow((s) => s.nodes.map((n) => n.data)))
   const idKey = useModelStore((s) => s.nodes.map((n) => n.id).join('|'))
   const edges = useModelStore((s) => s.edges)

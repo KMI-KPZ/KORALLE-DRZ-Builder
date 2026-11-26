@@ -1,5 +1,5 @@
 import { ReactFlowProvider } from '@xyflow/react'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Canvas } from './components/Canvas'
 import { DerivedProvider } from './components/derived'
 import { Header } from './components/Header'
@@ -9,7 +9,9 @@ import { ExportModal, ImportModal, Toast } from './components/Modals'
 import { Palette } from './components/Palette'
 import { SimulationPanel } from './components/sim/SimulationPanel'
 import { SimProvider } from './sim/SimProvider'
-import { sessionFromUrl, useLiveStore } from './sim/useLiveStore'
+import { orgFromUrl, sessionFromUrl, useLiveStore } from './sim/useLiveStore'
+import { useAuthStore } from './auth/useAuthStore'
+import { apiOrgId, useWorkspaceStore } from './workspace/useWorkspaceStore'
 import { useModelStore } from './store/useModelStore'
 import { useUiStore } from './store/useUiStore'
 
@@ -45,16 +47,25 @@ function useShortcuts() {
   }, [])
 }
 
-/** A share link (`?live=<id>`) opens the simulation view and joins the live session. */
+/**
+ * A share link (`?live=<id>&org=<slug>`) opens the simulation view and joins the live session,
+ * once it is clear which organization the user works in (after login and workspace selection).
+ */
 function useJoinFromLink() {
+  const authStatus = useAuthStore((s) => s.status)
+  const wsOrg = useWorkspaceStore((s) => s.org?.slug)
+  const done = useRef(false)
   useEffect(() => {
+    if (done.current) return
     const id = sessionFromUrl()
     if (!id) return
-    const model = useModelStore.getState()
-    model.setView('simulation')
+    const ready = authStatus === 'disabled' || (authStatus === 'signedIn' && wsOrg !== undefined)
+    if (!ready) return
+    done.current = true
+    useModelStore.getState().setView('simulation')
     useLiveStore.getState().setMode('live')
-    useLiveStore.getState().join(model.organization.id, id)
-  }, [])
+    useLiveStore.getState().join(orgFromUrl() ?? apiOrgId(), id)
+  }, [authStatus, wsOrg])
 }
 
 export default function App() {

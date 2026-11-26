@@ -1,0 +1,143 @@
+import { AlertTriangle, Check, CloudOff, Eye, Loader2, RefreshCw, Save, Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useWorkspaceStore, type SyncState } from '../workspace/useWorkspaceStore'
+
+const LABEL: Record<SyncState, string> = {
+  local: 'Lokal',
+  loading: 'Lädt …',
+  empty: 'Nicht gespeichert',
+  saved: 'Gespeichert',
+  dirty: 'Ungespeichert',
+  saving: 'Speichert …',
+  conflict: 'Konflikt',
+  invalid: 'Ungültig',
+  readonly: 'Nur lesen',
+  error: 'Fehler',
+}
+
+function StatusIcon({ sync }: { sync: SyncState }) {
+  const size = 14
+  if (sync === 'saved') return <Check size={size} aria-hidden="true" />
+  if (sync === 'saving' || sync === 'loading') return <Loader2 size={size} className="spin" aria-hidden="true" />
+  if (sync === 'readonly') return <Eye size={size} aria-hidden="true" />
+  if (sync === 'conflict' || sync === 'invalid') return <AlertTriangle size={size} aria-hidden="true" />
+  if (sync === 'error') return <CloudOff size={size} aria-hidden="true" />
+  return <Save size={size} aria-hidden="true" />
+}
+
+const time = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
+
+/** Organization and save state of the model (only when signed in to the platform backend). */
+export function WorkspaceStatus() {
+  const ws = useWorkspaceStore()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [open])
+
+  // Conflicts and rejected saves need attention: open the details by themselves.
+  useEffect(
+    () =>
+      useWorkspaceStore.subscribe((state, prev) => {
+        if (state.sync !== prev.sync && (state.sync === 'conflict' || state.sync === 'invalid')) setOpen(true)
+      }),
+    [],
+  )
+
+  if (ws.sync === 'local' || !ws.org) return null
+  const choices = ws.choices()
+  const canWrite = ws.org.role === 'ADMIN' || ws.org.role === 'MANAGER'
+  const tone = ws.sync === 'conflict' || ws.sync === 'invalid' || ws.sync === 'error' ? ' ws-status--alert' : ''
+
+  return (
+    <div className="popover-anchor" ref={ref}>
+      <button
+        type="button"
+        className={`btn ws-status${tone}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        title={`${ws.org.name}: ${LABEL[ws.sync]}`}
+      >
+        <StatusIcon sync={ws.sync} />
+        <span className="btn__text ws-status__org">{ws.org.name}</span>
+        <span className="btn__text ws-status__state">{LABEL[ws.sync]}</span>
+      </button>
+      {open && (
+        <div className="popover workspace-pop" role="dialog" aria-label="Modell und Organisation">
+          {choices.length > 1 ? (
+            <label className="workspace-pop__org">
+              <span>Organisation</span>
+              <select value={ws.org.slug} onChange={(e) => void ws.selectOrg(e.target.value)}>
+                {choices.map((o) => (
+                  <option key={o.slug} value={o.slug}>
+                    {o.name}
+                    {o.member === false ? ' (Admin)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <h3>{ws.org.name}</h3>
+          )}
+
+          {ws.twin ? (
+            <p className="workspace-pop__meta">
+              {ws.twin.name} · Version {ws.twin.revision}
+              {ws.savedAt && (
+                <>
+                  <br />
+                  zuletzt {time(ws.savedAt)}
+                  {ws.savedBy ? ` von ${ws.savedBy}` : ''}
+                </>
+              )}
+            </p>
+          ) : ws.sync === 'empty' ? (
+            <p className="workspace-pop__meta">In dieser Organisation ist noch kein Modell gespeichert.</p>
+          ) : null}
+
+          {ws.sync === 'readonly' && <p className="workspace-pop__meta">Änderungen werden nicht gespeichert (Leserechte).</p>}
+          {ws.message && <p className="workspace-pop__msg">{ws.message}</p>}
+
+          <div className="workspace-pop__actions">
+            {ws.sync === 'empty' && canWrite && (
+              <button type="button" className="btn btn--small btn--primary" onClick={() => void ws.createFromCurrent()}>
+                <Upload size={14} aria-hidden="true" />
+                Aktuelles Modell hier speichern
+              </button>
+            )}
+            {ws.sync === 'conflict' && (
+              <>
+                <button type="button" className="btn btn--small" onClick={() => void ws.reload()}>
+                  Stand vom Server laden
+                </button>
+                <button type="button" className="btn btn--small btn--primary" onClick={() => void ws.saveNow(true)}>
+                  Meinen Stand speichern
+                </button>
+              </>
+            )}
+            {(ws.sync === 'dirty' || ws.sync === 'error') && canWrite && ws.twin && (
+              <button type="button" className="btn btn--small btn--primary" onClick={() => void ws.saveNow()}>
+                <Save size={14} aria-hidden="true" />
+                Jetzt speichern
+              </button>
+            )}
+            {ws.sync !== 'conflict' && ws.sync !== 'empty' && (
+              <button type="button" className="btn btn--small" onClick={() => void ws.reload()} title="Gespeicherten Stand neu laden">
+                <RefreshCw size={14} aria-hidden="true" />
+                Neu laden
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

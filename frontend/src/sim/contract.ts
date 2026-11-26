@@ -98,6 +98,8 @@ export interface SimRequest {
   settings: SimSettings
   scenarios: SimScenario[]
   logic?: SimLogic
+  /** Saved twin the request was built from (backend links the run to its revision). */
+  twin?: string
 }
 
 export interface Stat {

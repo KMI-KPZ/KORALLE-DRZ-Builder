@@ -5,6 +5,7 @@ import type { KpiName, ScenarioResult, Stat } from '../../sim/contract'
 import { useSim } from '../../sim/simContext'
 import { activeRun, useSimStore } from '../../sim/useSimStore'
 import { useModelStore } from '../../store/useModelStore'
+import { useApiOrgId } from '../../workspace/useWorkspaceStore'
 import { TypeIcon } from '../Icon'
 import { fmtDuration, fmtNumber, fmtPercent, fmtTime, utilLevel } from './format'
 
@@ -252,7 +253,7 @@ export function ResultsSection() {
   const runs = useSimStore((s) => s.runs)
   const setActiveRun = useSimStore((s) => s.setActiveRun)
   const setActiveScenario = useSimStore((s) => s.setActiveScenario)
-  const orgId = useModelStore((s) => s.organization.id)
+  const orgId = useApiOrgId()
   const orgName = useModelStore((s) => s.organization.name)
   const focusNode = useModelStore((s) => s.select)
   const notify = useModelStore((s) => s.notify)

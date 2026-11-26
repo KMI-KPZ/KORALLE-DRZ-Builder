@@ -17,6 +17,7 @@ import { CATEGORY_META, CATEGORY_ORDER, DEPENDENCY_TYPES } from '../model/catalo
 import { useModelStore } from '../store/useModelStore'
 import { useUiStore } from '../store/useUiStore'
 import { EdgeSwatch } from './Legend'
+import { WorkspaceStatus } from './WorkspaceStatus'
 
 export function BrandMark() {
   // A small branching coral: the project's name, drawn as a dependency tree.
@@ -113,6 +114,7 @@ export function Header() {
           <span className="btn__text">Export</span>
         </button>
         <ResetButton />
+        <WorkspaceStatus />
         <UserMenu />
       </div>
     </header>

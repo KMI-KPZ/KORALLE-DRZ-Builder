@@ -5,6 +5,7 @@ import { useSim } from '../../sim/simContext'
 import { SPEEDS, useLiveStore, type LivePoint } from '../../sim/useLiveStore'
 import { useSimStore } from '../../sim/useSimStore'
 import { useModelStore } from '../../store/useModelStore'
+import { useApiOrgId } from '../../workspace/useWorkspaceStore'
 import { fmtClock, fmtDuration, fmtNumber } from './format'
 import { NumberField } from './ScenarioSection'
 
@@ -150,6 +151,7 @@ export function LiveSection() {
   const config = useSimStore((s) => s.config)
   const engine = useSimStore((s) => s.engine)
   const org = useModelStore((s) => s.organization)
+  const apiOrg = useApiOrgId()
   const schemaVersion = useModelStore((s) => s.schemaVersion)
   const { status, state, history, speed, error, behind, animate, joined, sessionId } = useLiveStore()
   const { start, pause, resume, reset, setSpeed, setAnimate, connect, shareUrl } = useLiveStore.getState()
@@ -177,10 +179,10 @@ export function LiveSection() {
   const canStart = build.process !== null && engine.status === 'online'
   const begin = () => {
     if (!build.process) return
-    void start(org.id, {
+    void start(apiOrg, {
       contract: CONTRACT,
       label: `${org.name}: live`,
-      model: { organization: org.id, schemaVersion },
+      model: { organization: apiOrg, schemaVersion },
       process: build.process,
       settings: { parts: 1, interarrival: config.interarrival, arrival: config.arrival, replications: 1, seed: config.seed },
       scenarios: [{ id: 'live', label: 'Live' }],

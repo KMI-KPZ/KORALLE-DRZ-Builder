@@ -12,6 +12,7 @@ import type { LiveChange, LiveState, SimRequest } from './contract'
 export const SPEEDS = [1, 10, 60, 600, 3600] as const
 const MAX_POINTS = 600
 const JOIN_PARAM = 'live'
+const ORG_PARAM = 'org'
 
 export interface LivePoint {
   t: number
@@ -86,6 +87,16 @@ const message = (err: unknown) =>
       ? err.message
       : String(err)
 
+/** Organization of a shared session, if the link carries it. */
+export function orgFromUrl(): string | null {
+  try {
+    const org = new URLSearchParams(window.location.search).get(ORG_PARAM)
+    return org && /^[A-Za-z0-9_.-]{1,80}$/.test(org) ? org : null
+  } catch {
+    return null
+  }
+}
+
 /** Session id from the page address, if the page was opened with a share link. */
 export function sessionFromUrl(): string | null {
   try {
@@ -96,11 +107,13 @@ export function sessionFromUrl(): string | null {
   }
 }
 
-function setUrl(id: string | null) {
+function setUrl(id: string | null, org?: string | null) {
   try {
     const url = new URL(window.location.href)
     if (id) url.searchParams.set(JOIN_PARAM, id)
     else url.searchParams.delete(JOIN_PARAM)
+    if (id && org) url.searchParams.set(ORG_PARAM, org)
+    else url.searchParams.delete(ORG_PARAM)
     window.history.replaceState(null, '', url)
   } catch {
     // Address bar not writable (sandboxed preview): sharing still works through the copy button.
@@ -162,7 +175,7 @@ export const useLiveStore = create<LiveStore>()((set, get) => {
       try {
         const state = await simulationClient.live.create(orgId, { ...request, live: { speed: get().speed } })
         set({ sessionId: state.id, state, history: addPoint([], state) })
-        setUrl(state.id)
+        setUrl(state.id, orgId)
         get().connect()
       } catch (err) {
         fail(err)
@@ -257,6 +270,8 @@ export const useLiveStore = create<LiveStore>()((set, get) => {
       if (!id) return null
       const url = new URL(window.location.href)
       url.searchParams.set(JOIN_PARAM, id)
+      const org = get().orgId
+      if (org) url.searchParams.set(ORG_PARAM, org)
       return url.toString()
     },
   }

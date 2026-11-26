@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { useWorkspaceStore } from '../workspace/useWorkspaceStore'
 import { newId } from '../model/ids'
 import type { Assumptions } from './buildProcess'
 import { SimulationApiError, SimulationOfflineError, simulationClient } from './client'
@@ -243,6 +244,7 @@ export const useSimStore = create<SimState>()((set, get) => {
         },
         scenarios: toScenarios(config.scenarios, taskIds, logicParams),
         ...(logic ? { logic } : {}),
+        ...savedTwin(),
       }
       set({ running: true, runError: null })
       try {
@@ -278,4 +280,10 @@ export const useSimStore = create<SimState>()((set, get) => {
 /** The run shown in the panel and on the canvas. */
 export function activeRun(state: Pick<SimState, 'runs' | 'activeRunId'>): RunEntry | undefined {
   return state.runs.find((r) => r.run.id === state.activeRunId) ?? state.runs[0]
+}
+
+/** Link the run to the saved model when the editor shows exactly what is saved. */
+function savedTwin(): { twin?: string } {
+  const ws = useWorkspaceStore.getState()
+  return ws.twin && (ws.sync === 'saved' || ws.sync === 'readonly') ? { twin: ws.twin.id } : {}
 }

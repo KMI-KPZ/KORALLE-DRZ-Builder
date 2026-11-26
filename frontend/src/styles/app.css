@@ -2810,3 +2810,65 @@ p.live-viewers {
 .user-menu__role {
   color: var(--ink-3);
 }
+
+/* ── workspace (organization + save state) ─────────────── */
+.ws-status {
+  gap: 6px;
+}
+.ws-status__org {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-status__state {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.ws-status--alert,
+.ws-status--alert .ws-status__state {
+  color: var(--status-warning-ink);
+  border-color: var(--status-warning);
+}
+.workspace-pop {
+  width: 280px;
+  display: grid;
+  gap: 10px;
+}
+.workspace-pop h3 {
+  margin: 0;
+}
+.workspace-pop__org {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.workspace-pop__org select {
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  padding: 5px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.workspace-pop__meta {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.workspace-pop__msg {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--status-warning-ink);
+  overflow-wrap: anywhere;
+}
+.workspace-pop__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}

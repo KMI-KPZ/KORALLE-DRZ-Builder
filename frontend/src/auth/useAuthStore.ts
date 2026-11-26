@@ -42,6 +42,7 @@ interface AuthStore {
 }
 
 const RENEW_MARGIN_S = 30
+const AUTO_LOGIN_KEY = 'koralle.auth.autoLogin'
 
 let manager: UserManager | null = null
 let initPromise: Promise<void> | null = null
@@ -102,6 +103,11 @@ export const useAuthStore = create<AuthStore>()((set, get) => {
   }
 
   const signedIn = (user: User) => {
+    try {
+      sessionStorage.removeItem(AUTO_LOGIN_KEY)
+    } catch {
+      // storage unavailable
+    }
     const first = get().status !== 'signedIn'
     set({ status: 'signedIn', user: toAuthUser(user), error: null })
     if (first) void loadAccess(user)
@@ -115,14 +121,24 @@ export const useAuthStore = create<AuthStore>()((set, get) => {
     }
     manager = createManager(config)
     set({ required: config.required })
-    manager.events.addUserLoaded(signedIn)
-    manager.events.addUserSignedOut(() => set({ status: 'signedOut', user: null }))
-    manager.events.addSilentRenewError(() => {
-      // Refresh token expired (idle too long): sign in again.
-      void manager?.removeUser()
-      set({ status: 'signedOut', user: null, error: 'Die Sitzung ist abgelaufen. Bitte erneut anmelden.' })
-    })
 
+    try {
+      await initialSignIn(manager)
+    } finally {
+      // Registered only now: during the callback the user is loaded before the address bar is
+      // restored, and the app must not start with the callback URL (share links would be lost).
+      manager.events.addUserLoaded(signedIn)
+      manager.events.addUserSignedOut(() => set({ status: 'signedOut', user: null }))
+      manager.events.addSilentRenewError(() => {
+        // Refresh token expired (idle too long): sign in again.
+        void manager?.removeUser()
+        set({ status: 'signedOut', user: null, error: 'Die Sitzung ist abgelaufen. Bitte erneut anmelden.' })
+      })
+    }
+    autoLoginForLink()
+  }
+
+  const initialSignIn = async (manager: UserManager) => {
     try {
       if (isCallback()) {
         const user = await manager.signinCallback()
@@ -150,6 +166,19 @@ export const useAuthStore = create<AuthStore>()((set, get) => {
       restoreUrl(undefined)
       set({ status: 'error', error: err instanceof Error ? err.message : String(err) })
     }
+  }
+
+  /** A shared live link goes straight to the login and back to the session. */
+  const autoLoginForLink = () => {
+    if (get().status !== 'signedOut' || !get().required) return
+    if (!new URLSearchParams(window.location.search).has('live')) return
+    try {
+      if (sessionStorage.getItem(AUTO_LOGIN_KEY)) return // tried once in this tab: show the button
+      sessionStorage.setItem(AUTO_LOGIN_KEY, '1')
+    } catch {
+      return
+    }
+    void get().login()
   }
 
   return {

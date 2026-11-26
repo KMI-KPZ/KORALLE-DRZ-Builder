@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { useSim } from '../../sim/simContext'
 import { useSimStore } from '../../sim/useSimStore'
 import { useModelStore } from '../../store/useModelStore'
+import { useApiOrgId } from '../../workspace/useWorkspaceStore'
 import { useUiStore } from '../../store/useUiStore'
 import { useLiveStore } from '../../sim/useLiveStore'
 import { ChainSection } from './ChainSection'
@@ -61,6 +62,7 @@ function RunBar() {
   const scenarios = useSimStore((s) => s.config.scenarios.length)
   const run = useSimStore((s) => s.run)
   const org = useModelStore((s) => s.organization)
+  const apiOrg = useApiOrgId()
   const schemaVersion = useModelStore((s) => s.schemaVersion)
 
   const blocked = !build.process
@@ -74,7 +76,7 @@ function RunBar() {
         type="button"
         className="btn btn--primary sim-run__button"
         disabled={blocked || offline || running}
-        onClick={() => build.process && void run(org.id, schemaVersion, build.process, assumed, `${org.name}: ${build.steps.length} Schritte`, build.logic)}
+        onClick={() => build.process && void run(apiOrg, schemaVersion, build.process, assumed, `${org.name}: ${build.steps.length} Schritte`, build.logic)}
         title={reason || 'Simulation starten'}
       >
         {running ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
