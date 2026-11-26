@@ -18,6 +18,7 @@ import { useModelStore } from '../store/useModelStore'
 import { useUiStore } from '../store/useUiStore'
 import { EdgeSwatch } from './Legend'
 import { WorkspaceStatus } from './WorkspaceStatus'
+import { useWorkspaceStore } from '../workspace/useWorkspaceStore'
 
 export function BrandMark() {
   // A small branching coral: the project's name, drawn as a dependency tree.
@@ -40,6 +41,8 @@ export function BrandMark() {
 
 export function Header() {
   const organization = useModelStore((s) => s.organization)
+  // The organization the user works in (from the login); without login the model's own name.
+  const orgName = useWorkspaceStore((s) => s.org?.name) ?? organization.name
   const view = useModelStore((s) => s.view)
   const setView = useModelStore((s) => s.setView)
   const canUndo = useModelStore((s) => s.past.length > 0)
@@ -58,8 +61,8 @@ export function Header() {
         <BrandMark />
         <div className="brand__text">
           <span className="brand__title">DRZ-Baukasten</span>
-          <span className="brand__org" title={organization.name}>
-            KORALLE · {organization.name}
+          <span className="brand__org" title={orgName !== organization.name ? `Modell: ${organization.name}` : orgName}>
+            KORALLE · {orgName}
           </span>
         </div>
       </div>
@@ -216,16 +219,17 @@ function ResetButton() {
   const [open, setOpen] = useState(false)
   const ref = useOutsideClose(open, () => setOpen(false))
   const reset = useModelStore((s) => s.resetToDemo)
+  const inOrg = useWorkspaceStore((s) => s.org !== null)
   return (
     <div className="popover-anchor" ref={ref}>
-      <button type="button" className="btn btn--icon" aria-expanded={open} onClick={() => setOpen(!open)} title="Magna-Startmodell laden" aria-label="Magna-Startmodell laden">
+      <button type="button" className="btn btn--icon" aria-expanded={open} onClick={() => setOpen(!open)} title="Vorlage laden" aria-label="Vorlage laden">
         <RotateCcw size={15} />
       </button>
       {open && (
-        <div className="popover" role="dialog" aria-label="Startmodell laden">
-          <h3>Startmodell laden</h3>
+        <div className="popover" role="dialog" aria-label="Vorlage laden">
+          <h3>Vorlage laden</h3>
           <p className="note" style={{ color: 'var(--ink-2)' }}>
-            Aktuelles Modell durch das Startmodell ersetzen?
+            Aktuelles Modell durch die Vorlage Magna Meerane ersetzen?
           </p>
           <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn--small" onClick={() => setOpen(false)}>
@@ -235,11 +239,11 @@ function ResetButton() {
               type="button"
               className="btn btn--small btn--primary"
               onClick={() => {
-                reset()
+                reset(inOrg)
                 setOpen(false)
               }}
             >
-              Startmodell laden
+              Vorlage laden
             </button>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, CloudOff, Eye, History, Loader2, RefreshCw, Save, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useUiStore } from '../store/useUiStore'
+import { useModelStore } from '../store/useModelStore'
 import { useWorkspaceStore, type SyncState } from '../workspace/useWorkspaceStore'
 
 const LABEL: Record<SyncState, string> = {
@@ -102,7 +103,7 @@ export function WorkspaceStatus() {
               )}
             </p>
           ) : ws.sync === 'empty' ? (
-            <p className="workspace-pop__meta">In dieser Organisation ist noch kein Modell gespeichert.</p>
+            <p className="workspace-pop__meta">Noch kein Modell gespeichert.</p>
           ) : null}
 
           {ws.sync === 'readonly' && <p className="workspace-pop__meta">Änderungen werden nicht gespeichert (Leserechte).</p>}
@@ -110,10 +111,22 @@ export function WorkspaceStatus() {
 
           <div className="workspace-pop__actions">
             {ws.sync === 'empty' && canWrite && (
-              <button type="button" className="btn btn--small btn--primary" onClick={() => void ws.createFromCurrent()}>
-                <Upload size={14} aria-hidden="true" />
-                Aktuelles Modell hier speichern
-              </button>
+              <>
+                <button type="button" className="btn btn--small btn--primary" onClick={() => void ws.createFromCurrent()}>
+                  <Upload size={14} aria-hidden="true" />
+                  Modell anlegen
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  onClick={() => {
+                    useModelStore.getState().resetToDemo(true)
+                    void ws.createFromCurrent()
+                  }}
+                >
+                  Mit Vorlage anlegen
+                </button>
+              </>
             )}
             {ws.sync === 'conflict' && (
               <>

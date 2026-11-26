@@ -117,7 +117,8 @@ interface ModelState {
 
   // model lifecycle
   loadModel: (model: KoralleModel) => void
-  resetToDemo: () => void
+  /** Loads the Magna Meerane template; keeps the current organization when asked. */
+  resetToDemo: (keepOrganization?: boolean) => void
   getModel: () => KoralleModel
   autoLayout: () => Promise<void>
   notify: (text: string, tone?: Toast['tone']) => void
@@ -462,9 +463,12 @@ export const useModelStore = create<ModelState>()((set, get) => ({
     })
   },
 
-  resetToDemo: () => {
-    get().loadModel(createMagnaModel())
-    get().notify('Magna-Startmodell geladen. Mit Rückgängig kommst du zurück.', 'success')
+  resetToDemo: (keepOrganization = false) => {
+    const organization = get().organization
+    const template = createMagnaModel()
+    // In an organization's workspace the template only supplies the content; the organization stays.
+    get().loadModel(keepOrganization ? { ...template, organization } : template)
+    get().notify('Vorlage geladen. Rückgängig mit Strg+Z.', 'success')
   },
 
   getModel: () => {

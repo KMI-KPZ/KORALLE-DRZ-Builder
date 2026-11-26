@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { useAuthStore, type OrgAccess } from '../auth/useAuthStore'
+import { SCHEMA_VERSION } from '../model/jsonld'
+import type { KoralleModel } from '../model/types'
 import { useModelStore } from '../store/useModelStore'
 import { TwinApiError, twinClient, type TwinSummary } from './twinClient'
 
@@ -54,6 +56,11 @@ let applying = false
 let lastSaved = ''
 
 const snapshot = () => JSON.stringify(useModelStore.getState().getModel())
+
+/** Starting point for an organization without a saved model. */
+function emptyModel(org: OrgAccess): KoralleModel {
+  return { schemaVersion: SCHEMA_VERSION, organization: { id: org.slug, name: org.name }, nodes: [], edges: [] }
+}
 
 const canWrite = (org: OrgAccess | null) => org?.role === 'ADMIN' || org?.role === 'MANAGER'
 
@@ -122,6 +129,8 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => ({
       const twins = await twinClient.list(org.slug)
       if (get().org?.slug !== org.slug) return
       if (twins.length === 0) {
+        // No model yet: start empty under this organization, never with another organization's model.
+        applyModel({ model: emptyModel(org) })
         set({ twin: null, sync: 'empty' })
         return
       }
@@ -181,9 +190,12 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => ({
     const { org } = get()
     if (!org || !canWrite(org)) return
     set({ sync: 'saving', message: null })
-    const model = useModelStore.getState().getModel()
+    // The model belongs to this organization, whatever it was started from.
+    const current = useModelStore.getState().getModel()
+    const model: KoralleModel = { ...current, organization: { ...current.organization, id: org.slug, name: org.name } }
+    applyModel({ model })
     try {
-      const created = await twinClient.create(org.slug, model.organization.name || org.name, model)
+      const created = await twinClient.create(org.slug, org.name, model)
       lastSaved = JSON.stringify(model)
       set({
         twin: { id: created.id, name: created.name, revision: created.revision },
