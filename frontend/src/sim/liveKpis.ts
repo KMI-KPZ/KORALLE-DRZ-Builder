@@ -109,6 +109,7 @@ export const LIVE_KPIS: LiveKpi[] = [
     label: 'Durchsatz',
     hint: 'fertige Teile in der letzten simulierten Stunde',
     value: (c) => `${c.format.number(c.state.throughputPerHour, 1)} /h`,
+    sub: (c) => `${c.format.number(c.state.completed, 0)} fertig`,
   },
   {
     id: 'leadTime',
@@ -198,7 +199,7 @@ export const LIVE_KPIS: LiveKpi[] = [
   },
 ]
 
-export const DEFAULT_LIVE_KPIS = ['throughput', 'inSystem', 'bottleneck', 'buffers', 'backlog']
+export const DEFAULT_LIVE_KPIS = ['throughput', 'leadTime', 'inSystem', 'bottleneck', 'buffers', 'backlog']
 const KEY = 'koralle.live.kpis.v1'
 
 function read(): string[] {

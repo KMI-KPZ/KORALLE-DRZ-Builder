@@ -3747,3 +3747,19 @@ p.live-viewers {
     background: var(--surface);
   }
 }
+
+.station-menu-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  padding: 0;
+  opacity: 0.55;
+}
+
+.module-node:hover .station-menu-btn,
+.station-menu-btn:focus-visible {
+  opacity: 1;
+}

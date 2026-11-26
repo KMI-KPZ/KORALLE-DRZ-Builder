@@ -80,7 +80,7 @@ function NumberCell({
   )
 }
 
-function StepRow({ step, selected, expert }: { step: StepParams; selected: boolean; expert: boolean }) {
+function StepRow({ step, selected, showRework, showGateways }: { step: StepParams; selected: boolean; showRework: boolean; showGateways: boolean }) {
   const select = useModelStore((s) => s.select)
   const props = useModelStore((s) => s.nodes.find((n) => n.id === step.moduleId)?.data.properties)
   const modelTime = typeof props?.simZeit === 'number' ? props.simZeit : undefined
@@ -125,7 +125,7 @@ function StepRow({ step, selected, expert }: { step: StepParams; selected: boole
         />
         )}
       </td>
-      {expert && (
+      {showRework && (
       <td>
         {step.failFormula ? (
           <FormulaCell moduleId={step.moduleId} name={step.failFormula} value={step.failChance * 100} />
@@ -143,7 +143,7 @@ function StepRow({ step, selected, expert }: { step: StepParams; selected: boole
         )}
       </td>
       )}
-      {expert && (
+      {showGateways && (
       <td>
         <div className="sim-gw">
           {step.outgoing > 1 && (
@@ -186,6 +186,9 @@ export function ChainSection() {
   const selectedId = useModelStore((s) => s.nodes.find((n) => n.selected)?.id)
   const label = (id: string) => build.candidates.find((c) => c.id === id)?.label ?? id
   const needsRange = build.warnings.some((w) => w.startsWith('Kein '))
+  // Columns appear when they matter for this chain, or always in expert mode.
+  const showRework = expert || build.steps.some((s) => s.failChance > 0 || s.failFormula)
+  const showGateways = expert || build.steps.some((s) => s.outgoing > 1 || s.incoming > 1)
 
   return (
     <details className="inspector__section sim-chain" id="sim-chain" open={build.missingCount > 0 || build.candidates.length === 0 || undefined}>
@@ -245,12 +248,12 @@ export function ChainSection() {
                     <th scope="col" title="Teile gleichzeitig (bei Puffern: Stellplätze)">
                       Plätze
                     </th>
-                    {expert && (
+                    {showRework && (
                       <th scope="col" title="Anteil der Teile, die nachgearbeitet werden, in Prozent">
                         Nacharb. %
                       </th>
                     )}
-                    {expert && (
+                    {showGateways && (
                       <th scope="col" title="Verzweigung und Zusammenführung">
                         Verzweigung
                       </th>
@@ -259,7 +262,7 @@ export function ChainSection() {
                 </thead>
                 <tbody>
                   {build.steps.map((s) => (
-                    <StepRow key={s.moduleId} step={s} selected={s.moduleId === selectedId} expert={expert} />
+                    <StepRow key={s.moduleId} step={s} selected={s.moduleId === selectedId} showRework={showRework} showGateways={showGateways} />
                   ))}
                 </tbody>
               </table>

@@ -4,11 +4,9 @@ import { useResilienceStore } from '../../sim/useResilienceStore'
 import { useModelStore } from '../../store/useModelStore'
 import { editStationValues } from './editValues'
 
-export interface StationMenuState {
-  id: string
-  x: number
-  y: number
-}
+import type { useUiStore } from '../../store/useUiStore'
+
+export type StationMenuState = NonNullable<ReturnType<typeof useUiStore.getState>['stationMenu']>
 
 /** Right-click menu of a station in the simulation: test a change right away or open its values. */
 export function StationMenu({ menu, ctx, onClose }: { menu: StationMenuState; ctx: RunContext; onClose: () => void }) {

@@ -303,7 +303,7 @@ export function ResultsSection() {
       )}
 
       <KpiTable scenarios={result.scenarios} />
-      {expert && <LogicTable scenarios={result.scenarios} aliases={new Map(entry.request.logic?.nodes.map((n) => [n.id, n.alias]) ?? [])} />}
+      <LogicTable scenarios={result.scenarios} aliases={new Map(entry.request.logic?.nodes.map((n) => [n.id, n.alias]) ?? [])} />
 
       {result.scenarios.length > 1 && (
         <div className="sim-results__switch">
@@ -329,7 +329,7 @@ export function ResultsSection() {
           {n}
         </p>
       ))}
-      {scenario.bottlenecks.length > 0 && expert && (
+      {scenario.bottlenecks.length > 0 && (
         <div className="sim-bottlenecks">
           <span className="field__label">Engpässe</span>
           <ol>

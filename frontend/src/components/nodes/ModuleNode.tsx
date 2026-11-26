@@ -1,11 +1,12 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
-import { Boxes, Play, Square, Zap } from 'lucide-react'
+import { Boxes, MoreHorizontal, Play, Square, Zap } from 'lucide-react'
 import { memo, type CSSProperties } from 'react'
 import { findModuleType } from '../../model/catalog'
 import { findDrzKind } from '../../model/drzCatalog'
 import { eraBand } from '../../model/era'
 import type { ModuleFlowNode } from '../../store/flow'
 import { useModelStore } from '../../store/useModelStore'
+import { useUiStore } from '../../store/useUiStore'
 import { hitColor, hitInk } from '../analysisColors'
 import { useDerived } from '../derivedContext'
 import { TypeIcon } from '../Icon'
@@ -111,6 +112,21 @@ function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
         {data.properties.gewichtung === 'hoch' && <span className="chip">hoch gewichtet</span>}
       </div>}
       {inChain && (resilienceView ? <ResilienceOverlay weak={weak} /> : <SimOverlay id={id} />)}
+      {inChain && (
+        <button
+          type="button"
+          className="btn btn--icon btn--small btn--ghost nodrag station-menu-btn"
+          title="Optionen"
+          aria-label={`Optionen für ${data.label}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            const r = e.currentTarget.getBoundingClientRect()
+            useUiStore.getState().setStationMenu({ id, x: r.left, y: r.bottom + 4 })
+          }}
+        >
+          <MoreHorizontal size={14} />
+        </button>
+      )}
     </div>
   )
 }

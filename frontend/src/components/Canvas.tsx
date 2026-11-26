@@ -12,7 +12,7 @@ import {
   type OnConnectEnd,
   type OnNodeDrag,
 } from '@xyflow/react'
-import { useCallback, useEffect, useMemo, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { descendantsOf } from '../model/analysis'
 import { CATEGORY_META, DEPENDENCY_TYPES, findModuleType } from '../model/catalog'
 import { findDrzKind } from '../model/drzCatalog'
@@ -23,7 +23,7 @@ import { useSim } from '../sim/simContext'
 import { useLiveStore } from '../sim/useLiveStore'
 import { useViewPrefs } from '../store/useViewPrefs'
 import { useApiOrgId } from '../workspace/useWorkspaceStore'
-import { StationMenu, type StationMenuState } from './sim/StationMenu'
+import { StationMenu } from './sim/StationMenu'
 import { AnalysisBar } from './AnalysisBar'
 import { hitColor } from './analysisColors'
 import { DND_DRZ_KIND, DND_TYPE } from './dnd'
@@ -104,8 +104,8 @@ export function Canvas() {
     () => (chainOnly ? chainLayout(sim.build.levels, sim.build.steps.map((s) => s.moduleId)) : null),
     [chainOnly, sim.build],
   )
-  const [stationMenu, setStationMenu] = useState<StationMenuState | null>(null)
-  const closeStationMenu = useCallback(() => setStationMenu(null), [])
+  const stationMenu = useUiStore((s) => s.stationMenu)
+  const closeStationMenu = useCallback(() => useUiStore.getState().setStationMenu(null), [])
   const orgId = useApiOrgId()
   const orgName = useModelStore((s) => s.organization.name)
   const schemaVersion = useModelStore((s) => s.schemaVersion)
@@ -281,7 +281,7 @@ export function Canvas() {
     (e: ReactMouseEvent, node: AppNode) => {
       if (!sim.build.stepIds.has(node.id)) return
       e.preventDefault()
-      setStationMenu({ id: node.id, x: e.clientX, y: e.clientY })
+      useUiStore.getState().setStationMenu({ id: node.id, x: e.clientX, y: e.clientY })
     },
     [sim.build],
   )

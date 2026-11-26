@@ -18,6 +18,9 @@ interface UiState {
   inspectorOpen: boolean
   inspectorTab: InspectorTab
   modal: 'export' | 'import' | 'versions' | 'compare' | null
+  /** Options of a station in the simulation (right click or the button on the node), at screen position. */
+  stationMenu: { id: string; x: number; y: number } | null
+  setStationMenu: (m: UiState['stationMenu']) => void
   /** Section drawn on the canvas: everything outside fades out. */
   region: FlowRect | null
   regionDrawing: boolean
@@ -38,6 +41,8 @@ export const useUiStore = create<UiState>()((set) => ({
   inspectorOpen: false,
   inspectorTab: 'eigenschaften',
   modal: null,
+  stationMenu: null,
+  setStationMenu: (m) => set({ stationMenu: m }),
   region: null,
   regionDrawing: false,
   setRegion: (r) => set({ region: r, regionDrawing: false }),

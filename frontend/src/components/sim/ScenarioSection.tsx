@@ -114,6 +114,12 @@ export function SettingsSection() {
           </div>
         )}
       </div>
+      {!expert && (config.arrival !== 'fixed' || !ACCURACY.some((a) => a.reps === config.replications)) && (
+        <p className="note">
+          Experteneinstellungen aktiv:{' '}
+          {[config.arrival !== 'fixed' && 'zufällige Ankünfte', !ACCURACY.some((a) => a.reps === config.replications) && `${config.replications} Wiederholungen`].filter(Boolean).join(', ')}
+        </p>
+      )}
       <p className="note">
         Simulierte Zeit ≈ {hours < 1 ? `${Math.round(hours * 60)} min` : `${hours.toLocaleString('de-DE', { maximumFractionDigits: 1 })} h`}
       </p>
