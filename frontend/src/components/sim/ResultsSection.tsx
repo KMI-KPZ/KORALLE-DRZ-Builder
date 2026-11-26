@@ -111,18 +111,18 @@ function DisruptionRows({ scenarios }: { scenarios: ScenarioResult[] }) {
       cell: (s) => (s.disruption ? fmtNumber(s.disruption.peakBacklog.mean, 0) : null),
     },
     {
-      label: 'fehlen am Ende',
+      label: 'Fehlmenge am Ende',
       hint: 'Teile, die bei der letzten Ankunft noch fehlen',
       cell: (s) => (s.disruption ? fmtNumber(s.disruption.backlogAtEnd.mean, 0) : null),
       bad: (s) => (s.disruption?.backlogAtEnd.mean ?? 0) >= 1,
     },
     {
-      label: 'aufgeholt nach',
+      label: 'Erholungszeit',
       hint: 'Zeit nach dem Stillstand, bis der Rückstand weg ist',
       cell: (s) => {
         const d = s.disruption
         if (!d) return null
-        return d.recoveryTime && d.recoveredShare >= 0.5 ? fmtDuration(d.recoveryTime.mean) : 'nicht aufgeholt'
+        return d.recoveryTime && d.recoveredShare >= 0.5 ? fmtDuration(d.recoveryTime.mean) : 'nicht erholt'
       },
       bad: (s) => !!s.disruption && !(s.disruption.recoveryTime && s.disruption.recoveredShare >= 0.5),
     },

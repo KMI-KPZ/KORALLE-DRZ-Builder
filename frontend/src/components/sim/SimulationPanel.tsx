@@ -87,7 +87,7 @@ function RunBar() {
         title={reason || 'Simulation starten'}
       >
         {running ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
-        {running ? 'Simuliere …' : scenarios > 0 ? `Simulieren · ${scenarios + 1} Varianten` : 'Simulieren'}
+        {running ? 'Simuliere …' : scenarios > 0 ? `Simulieren (${scenarios + 1} Varianten)` : 'Simulieren'}
       </button>
       {hasRun && scenarios > 0 && (
         <button type="button" className="btn" onClick={() => setModal('compare')} title="Varianten nebeneinander">
@@ -115,9 +115,9 @@ function RunBar() {
 }
 
 const MODES: { id: SimMode; label: string; title: string }[] = [
-  { id: 'resilience', label: 'Prüfen', title: 'Schwachstellen und Resilienz-Score' },
-  { id: 'batch', label: 'Durchspielen', title: 'Szenarien rechnen und vergleichen' },
-  { id: 'live', label: 'Live', title: 'Zuschauen und eingreifen' },
+  { id: 'resilience', label: 'Analyse', title: 'Schwachstellen und Resilienz-Score' },
+  { id: 'batch', label: 'Szenarien', title: 'Szenarien rechnen und vergleichen' },
+  { id: 'live', label: 'Live', title: 'Laufende Simulation' },
 ]
 
 export function SimulationPanel() {
@@ -146,7 +146,7 @@ export function SimulationPanel() {
               <EngineStatus />
             </div>
             <div className="sim-head-tools">
-              <label className="switch" title="Alle Einstellungen und Kennzahlen zeigen">
+              <label className="switch" title="Alle Einstellungen und Kennzahlen">
                 <input type="checkbox" checked={expert} onChange={(e) => setExpert(e.target.checked)} />
                 <span>Experte</span>
               </label>

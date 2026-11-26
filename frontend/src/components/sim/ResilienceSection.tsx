@@ -99,21 +99,21 @@ function WeakPointItem({ w, ctx, inChain }: { w: WeakPoint; ctx: RunContext; inC
       </ul>
       {inChain && (
         <div className="res-weak__actions">
-          <button type="button" className="btn btn--small" disabled={busy} onClick={() => void simulateOutage(ctx, id)} title={`Szenario „fällt ${dur} aus“ anlegen und simulieren`}>
+          <button type="button" className="btn btn--small" disabled={busy} onClick={() => void simulateOutage(ctx, id)} title={`Ausfall ${dur} simulieren`}>
             <Timer size={13} aria-hidden="true" />
-            {dur} Ausfall
+            Ausfall {dur}
           </button>
           <button
             type="button"
             className="btn btn--small"
             disabled={busy}
             onClick={() => void simulateOutage(ctx, id, { compareExtraSlot: true })}
-            title="Ausfall mit und ohne zusätzlichen Platz rechnen"
+            title="Ausfall mit und ohne zusätzlichen Platz simulieren"
           >
             <GitCompareArrows size={13} aria-hidden="true" />
-            + Platz
+            +1 Platz
           </button>
-          <button type="button" className="btn btn--small btn--ghost" onClick={() => void showOutageLive(ctx, id)} title="Im Live-Lauf ausfallen lassen">
+          <button type="button" className="btn btn--small btn--ghost" onClick={() => void showOutageLive(ctx, id)} title="In der Live-Simulation stoppen">
             <Radio size={13} aria-hidden="true" />
             Live
           </button>
@@ -137,10 +137,10 @@ function StressTable({ tests }: { tests: StressTest[] }) {
                 Rückstand
               </th>
               <th scope="col" title="Teile, die am Ende der Beobachtung noch fehlen">
-                fehlen
+                Fehlmenge
               </th>
-              <th scope="col" title="Zeit nach dem Ausfall, bis der Rückstand aufgeholt ist">
-                aufgeholt
+              <th scope="col" title="Zeit nach dem Ausfall, bis der Rückstand abgebaut ist">
+                Erholungszeit
               </th>
             </tr>
           </thead>
@@ -217,7 +217,7 @@ function Settings() {
         </>
       )}
       <div className="res-settings__foot">
-        <span className="note">Scores nur bei gleichen Einstellungen vergleichbar.</span>
+        <span />
         {changed && (
           <button type="button" className="btn btn--small btn--ghost" onClick={reset}>
             <RotateCcw size={12} aria-hidden="true" />
@@ -248,7 +248,7 @@ export function ResilienceAction() {
       <div className="sim-run">
         <button type="button" className="btn btn--primary sim-run__button" disabled={!canRun} onClick={check}>
           {running ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <ShieldCheck size={15} aria-hidden="true" />}
-          {running ? 'Prüfe …' : result ? 'Neu prüfen' : 'Schwachstellen prüfen'}
+          {running ? 'Analysiere …' : result ? 'Erneut analysieren' : 'Analysieren'}
         </button>
         {reason && !running && <span className="note">{reason}</span>}
         {stale && !running && <span className="note">Modell geändert</span>}
@@ -292,10 +292,9 @@ export function ResilienceSection() {
           </h3>
           {result && <span className="note">{fmtNumber(result.durationMs / 1000, 1)} s</span>}
         </div>
-        {!result && <p className="note">Findet Stationen, deren Ausfall die Linie stoppt, und testet die kritischsten.</p>}
         {result && build.assumedCount > 0 && (
           <div className="callout callout--warning">
-            <span>Score mit angenommenen Werten ({build.assumedCount} von {build.steps.length} Stationen), nur eingeschränkt aussagekräftig.</span>
+            <span>Basiert auf Schätzwerten ({build.assumedCount} von {build.steps.length} Stationen).</span>
           </div>
         )}
         <ScoreCard />

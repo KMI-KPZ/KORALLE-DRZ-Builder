@@ -269,10 +269,10 @@ export function ChainSection() {
           <label className="check-row" htmlFor="sim-assume">
             <input id="sim-assume" type="checkbox" checked={config.useAssumptions} onChange={(e) => setConfig({ useAssumptions: e.target.checked })} />
             <span>
-              Fehlendes schätzen ({config.assumptions.time} s, {config.assumptions.capacity} Platz, Puffer {config.assumptions.bufferCapacity})
+              Fehlende Werte schätzen ({config.assumptions.time} s, {config.assumptions.capacity} Platz, Puffer {config.assumptions.bufferCapacity})
             </span>
           </label>
-          {build.missingCount > 0 && !config.useAssumptions && <p className="note">Ohne Schätzung kein Lauf möglich.</p>}
+          {build.missingCount > 0 && !config.useAssumptions && <p className="note">Ohne Schätzwerte keine Simulation möglich.</p>}
           {build.warnings.map((w) => (
             <p key={w} className="note">
               {w}

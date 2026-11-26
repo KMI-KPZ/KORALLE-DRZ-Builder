@@ -364,7 +364,7 @@ def structure(graph: ProcessGraph, settings: Settings, cfg: ResilienceConfig = D
         reasons: list[JsonDict] = []
         if s["singlePoint"]:
             risk += 0.45
-            reasons.append({"code": "single_point", "text": "Keine Ausweichroute: fällt sie aus, steht die Linie."})
+            reasons.append({"code": "single_point", "text": "Keine Ausweichroute: Ausfall stoppt die Linie."})
             if s["capacity"] <= 1:
                 risk += 0.1
                 reasons.append({"code": "single_slot", "text": "Nur ein Platz."})
@@ -377,7 +377,7 @@ def structure(graph: ProcessGraph, settings: Settings, cfg: ResilienceConfig = D
                 reasons.append(
                     {
                         "code": "short_buffer",
-                        "text": f"Puffer reichen für {_minutes(bridge)} von {_minutes(cfg.disruption_minutes)} Ausfall.",
+                        "text": f"Puffer überbrücken {_minutes(bridge)} von {_minutes(cfg.disruption_minutes)}.",
                     }
                 )
         load = s["load"]
@@ -538,7 +538,7 @@ def _component_scores(struct: JsonDict, tests: list[JsonDict], cfg: ResilienceCo
             {
                 "id": "recovery",
                 "value": sum(vals) / len(vals),
-                "detail": f"{caught} von {len(tests)} Ausfällen aufgeholt",
+                "detail": f"Rückstand bei {caught} von {len(tests)} Ausfällen abgebaut",
             }
         )
     for c in out:

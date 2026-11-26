@@ -70,7 +70,7 @@ function ResilienceBar() {
               </span>
             </>
           ) : (
-            'Resilienz: nicht geprüft'
+            'Resilienz'
           )}
         </div>
         <div className="analysis-bar__scale">
@@ -82,7 +82,7 @@ function ResilienceBar() {
               </span>
             ))
           ) : (
-            <span>rechts „Schwachstellen prüfen“</span>
+            <span>Nicht analysiert</span>
           )}
         </div>
       </div>
@@ -168,7 +168,7 @@ function BatchBar() {
               </span>
             </>
           ) : (
-            <span>grau = geschätzt</span>
+            <span>Grau: Schätzwert</span>
           )}
         </div>
       </div>

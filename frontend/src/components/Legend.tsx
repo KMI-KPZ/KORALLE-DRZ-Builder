@@ -46,7 +46,6 @@ export function Legend() {
             <EdgeSwatch colorVar="--status-serious" dash="" width={2.4} />
             Rückstau
           </span>
-          <span className="legend__item note legend__hint">Rechtsklick auf Station: testen</span>
         </div>
       </Panel>
     )

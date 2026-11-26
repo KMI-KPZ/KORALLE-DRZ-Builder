@@ -115,7 +115,7 @@ export function SettingsSection() {
         )}
       </div>
       <p className="note">
-        ≈ {hours < 1 ? `${Math.round(hours * 60)} min` : `${hours.toLocaleString('de-DE', { maximumFractionDigits: 1 })} h`} Produktion
+        Simulierte Zeit ≈ {hours < 1 ? `${Math.round(hours * 60)} min` : `${hours.toLocaleString('de-DE', { maximumFractionDigits: 1 })} h`}
       </p>
     </section>
   )
@@ -300,13 +300,12 @@ export function ScenarioSection() {
                 </button>
               ))}
               <button type="button" role="menuitem" className="menu__item" onClick={addEmpty}>
-                Eigenes Szenario
+                Leer
               </button>
             </div>
           )}
         </div>
       </div>
-      {scenarios.length === 0 && <p className="note">Die Basis läuft immer mit. Vorlagen gelten für die gewählte Station.</p>}
       {scenarios.map((sc) => {
         const on = sc.enabled !== false
         return (

@@ -35,10 +35,10 @@ export function StationMenu({ menu, ctx, onClose }: { menu: StationMenuState; ct
   const dur = minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`
   const items: { label: string; run: () => void }[] = [
     ...SCENARIO_TEMPLATES.filter((t) => t.id !== 'supply' && t.build(ctx.build, menu.id)).map((t) => ({
-      label: t.id === 'outage' ? `${dur} Ausfall testen` : `${t.label} testen`,
+      label: t.id === 'outage' ? `Ausfall ${dur} simulieren` : `${t.label} simulieren`,
       run: () => void applyTemplate(ctx, t, menu.id, true),
     })),
-    { label: 'Im Live-Lauf stoppen', run: () => void showOutageLive(ctx, menu.id) },
+    { label: 'In Live-Simulation stoppen', run: () => void showOutageLive(ctx, menu.id) },
     {
       label: 'Werte bearbeiten',
       run: () => {

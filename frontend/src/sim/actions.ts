@@ -166,12 +166,12 @@ export const SCENARIO_TEMPLATES: ScenarioTemplate[] = [
   },
   {
     id: 'faster',
-    label: '10 % schneller',
+    label: 'Zeit −10 %',
     hint: 'Bearbeitungszeit der Station −10 %',
     build: (b, id) => {
       const st = stepOf(b, id)
       if (!st || !st.time.value) return null
-      return { label: `${st.label} 10 % schneller`, changes: [{ moduleId: id, kind: 'time', value: Math.round(st.time.value * 0.9 * 10) / 10 }] }
+      return { label: `${st.label} Zeit −10 %`, changes: [{ moduleId: id, kind: 'time', value: Math.round(st.time.value * 0.9 * 10) / 10 }] }
     },
   },
 ]

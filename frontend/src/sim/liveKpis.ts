@@ -174,14 +174,14 @@ export const LIVE_KPIS: LiveKpi[] = [
   {
     id: 'backlog',
     label: 'Rückstand',
-    hint: 'Teile mehr im System als vor dem letzten Stillstand, und wann die Linie wieder aufgeholt hat',
+    hint: 'Teile mehr im System als vor dem letzten Stillstand, und wann er abgebaut ist',
     value: (c) => (c.recovery ? `${c.format.number(c.recovery.backlog, 0)} Teile` : '–'),
     sub: (c) => {
       const r = c.recovery
       if (!r) return 'kein Stillstand'
-      if (r.recoveredAfter !== null) return `aufgeholt nach ${c.format.duration(r.recoveredAfter)}`
-      if (r.end === null || c.state.now < r.end) return `${r.label} steht · max. ${c.format.number(r.peak, 0)}`
-      return `holt auf · max. ${c.format.number(r.peak, 0)}`
+      if (r.recoveredAfter !== null) return `abgebaut nach ${c.format.duration(r.recoveredAfter)}`
+      if (r.end === null || c.state.now < r.end) return `Stillstand ${r.label} · max. ${c.format.number(r.peak, 0)}`
+      return `wird abgebaut · max. ${c.format.number(r.peak, 0)}`
     },
     tone: (c) => {
       const r = c.recovery

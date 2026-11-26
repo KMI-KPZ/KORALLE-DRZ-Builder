@@ -226,10 +226,10 @@ function RecoveryNote() {
   return (
     <p className={`live-recovery${r.recoveredAfter !== null ? ' is-recovered' : ''}`}>
       {down
-        ? `${r.label} steht: ${fmtNumber(r.backlog, 0)} Teile Rückstand.`
+        ? `${r.label}: Stillstand, Rückstand ${fmtNumber(r.backlog, 0)} Teile.`
         : r.recoveredAfter !== null
-          ? `Nach dem Stillstand von ${r.label} wieder aufgeholt nach ${fmtDuration(r.recoveredAfter)} (Rückstand max. ${fmtNumber(r.peak, 0)} Teile).`
-          : `${r.label} läuft wieder, ${fmtNumber(r.backlog, 0)} Teile Rückstand (max. ${fmtNumber(r.peak, 0)}).`}
+          ? `${r.label}: Rückstand abgebaut nach ${fmtDuration(r.recoveredAfter)} (max. ${fmtNumber(r.peak, 0)} Teile).`
+          : `${r.label}: Betrieb läuft, Rückstand ${fmtNumber(r.backlog, 0)} Teile (max. ${fmtNumber(r.peak, 0)}).`}
     </p>
   )
 }
@@ -326,15 +326,15 @@ export function LiveSection() {
         </div>
         <label className="check-row" htmlFor="live-animate">
           <input id="live-animate" type="checkbox" checked={animate} onChange={(e) => setAnimate(e.target.checked)} />
-          Teile zeigen
+          Animation
         </label>
         {state && (state.viewers ?? 0) > 1 && (
           <p className="note live-viewers">
             <Users size={13} aria-hidden="true" /> {state.viewers} schauen zu
           </p>
         )}
-        {unknown > 0 && <p className="note">{unknown} Stationen dieser Sitzung fehlen in deinem Modell.</p>}
-        {behind && <p className="note">Zu schnell, die Simulation kommt nicht hinterher.</p>}
+        {unknown > 0 && <p className="note">{unknown} Stationen fehlen im eigenen Modell.</p>}
+        {behind && <p className="note">Geschwindigkeit wird nicht erreicht.</p>}
         {error && (
           <div className="callout callout--error" role="alert">
             <span>{error}</span>

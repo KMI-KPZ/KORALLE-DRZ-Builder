@@ -32,10 +32,10 @@ const fromKpi = (r: KpiRow): Row => ({
 /** Rows about the consequences of a downtime (only scenarios with a downtime have them). */
 const DISRUPTION_ROWS: Row[] = [
   { id: 'peak', label: 'Rückstand max.', hint: 'höchstens so viele Teile hinter der Basis', better: 'lower', value: (s) => s.disruption?.peakBacklog.mean ?? null, format: (v) => `${fmtNumber(v, 0)} Teile` },
-  { id: 'end', label: 'fehlen am Ende', hint: 'Teile, die bei der letzten Ankunft noch fehlen', better: 'lower', value: (s) => s.disruption?.backlogAtEnd.mean ?? null, format: (v) => `${fmtNumber(v, 0)} Teile` },
+  { id: 'end', label: 'Fehlmenge am Ende', hint: 'Teile, die bei der letzten Ankunft noch fehlen', better: 'lower', value: (s) => s.disruption?.backlogAtEnd.mean ?? null, format: (v) => `${fmtNumber(v, 0)} Teile` },
   {
     id: 'recovery',
-    label: 'aufgeholt nach',
+    label: 'Erholungszeit',
     hint: 'Zeit nach dem Stillstand, bis der Rückstand weg ist',
     better: 'lower',
     value: (s) => (s.disruption?.recoveryTime && s.disruption.recoveredShare >= 0.5 ? s.disruption.recoveryTime.mean : null),
@@ -142,7 +142,7 @@ export function CompareView() {
       }
     >
       {!entry || scenarios.length === 0 ? (
-        <p>Noch kein Ergebnis. Erst simulieren.</p>
+        <p>Kein Ergebnis vorhanden.</p>
       ) : (
         <div className="compare">
           <div className="compare__bar">
@@ -170,7 +170,7 @@ export function CompareView() {
             </label>
             <label className="check-row">
               <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
-              alle Kennzahlen
+              Alle Kennzahlen
             </label>
           </div>
 
@@ -192,7 +192,7 @@ export function CompareView() {
                         <div key={r.id} title={r.hint} className={best.get(r.id) === s.id ? 'is-best' : undefined}>
                           <dt>{r.label}</dt>
                           <dd>
-                            <span>{v === null ? (r.id === 'recovery' && s.disruption ? 'nicht aufgeholt' : '–') : r.format(v)}</span>
+                            <span>{v === null ? (r.id === 'recovery' && s.disruption ? 'nicht erholt' : '–') : r.format(v)}</span>
                             {d && <span className={`sim-delta sim-delta--${d.tone}`}>{d.text}</span>}
                           </dd>
                         </div>
@@ -204,7 +204,6 @@ export function CompareView() {
             })}
           </div>
           <BacklogCompare scenarios={colored} />
-          <p className="note">Fett: bester Wert. Alle Varianten mit gleichen Zufallszahlen.</p>
         </div>
       )}
     </Modal>
