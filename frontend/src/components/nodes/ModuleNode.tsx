@@ -74,7 +74,7 @@ function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
         <span
           className="hit-badge"
           style={{ background: hitColor(hit.distance), color: hitInk(hit.distance) }}
-          title={`Erreicht nach ${hit.distance} Schritt${hit.distance === 1 ? '' : 'en'}`}
+          title={`Erreicht nach ${hit.distance} ${hit.distance === 1 ? "Stufe" : "Stufen"}`}
         >
           {hit.distance}
         </span>
@@ -89,7 +89,7 @@ function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
           <div className="module-node__label">{data.label}</div>
         </>
       )}
-      <div className="module-node__meta">
+      {!simView && <div className="module-node__meta">
         {stoerCount > 0 && (
           <span className="chip" title={`${stoerCount} Störgrößen`}>
             <Zap size={11} aria-hidden="true" />
@@ -109,7 +109,7 @@ function ModuleNodeView({ id, data, selected }: NodeProps<ModuleFlowNode>) {
         )}
         {isDrz && typeof data.properties.status === 'string' && <span className="chip">{data.properties.status}</span>}
         {data.properties.gewichtung === 'hoch' && <span className="chip">hoch gewichtet</span>}
-      </div>
+      </div>}
       {inChain && (resilienceView ? <ResilienceOverlay weak={weak} /> : <SimOverlay id={id} />)}
     </div>
   )
@@ -151,7 +151,7 @@ function LiveOverlay({ task }: { task: LiveTaskState }) {
         {task.occupied}/{task.capacity}
       </span>
       {task.queue > 0 && <span className="chip" title="Teile, die auf einen freien Platz warten">{task.queue} warten</span>}
-      {task.blocked > 0 && <span className="chip chip--blocked" title="fertig, aber der Folgeschritt ist voll">{task.blocked} gestaut</span>}
+      {task.blocked > 0 && <span className="chip chip--blocked" title="fertig, aber die nächste Station ist voll">{task.blocked} gestaut</span>}
       {task.down && <span className="chip chip--down">Stillstand{task.downUntil !== null ? ` bis ${fmtClock(task.downUntil)}` : ''}</span>}
       <button
         type="button"
@@ -209,7 +209,7 @@ function BatchOverlay({ id, sim }: { id: string; sim: ReturnType<typeof useSim> 
       )}
       {sim.bottleneckId === id && <span className="chip chip--bottleneck">Engpass</span>}
       {t.blockedShare >= 0.02 && (
-        <span className="chip chip--blocked" title="Anteil der Zeit, in der fertige Teile auf den Folgeschritt warten">
+        <span className="chip chip--blocked" title="Anteil der Zeit, in der fertige Teile auf die nächste Station warten">
           blockiert {fmtPercent(t.blockedShare)}
         </span>
       )}

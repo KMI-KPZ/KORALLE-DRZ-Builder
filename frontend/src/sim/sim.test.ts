@@ -25,7 +25,7 @@ describe('buildProcess', () => {
     expect(montage.incoming).toBe(2)
     expect(montage.time).toEqual({ value: 90, assumed: false })
     expect(montage.capacity.assumed).toBe(true)
-    expect(build.warnings.some((w) => w.startsWith('47 Schritte'))).toBe(true)
+    expect(build.warnings.some((w) => w.startsWith('47 Stationen'))).toBe(true)
   })
 
   it('keeps assumptions out of the model and blocks the run without them', () => {

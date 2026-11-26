@@ -1,28 +1,34 @@
-import { LoaderCircle, Play, RefreshCw, Unplug, X } from 'lucide-react'
+import { Columns3, LoaderCircle, Play, RefreshCw, Unplug, X } from 'lucide-react'
 import { useEffect } from 'react'
 import { useSim } from '../../sim/simContext'
 import { useSimStore } from '../../sim/useSimStore'
 import { useModelStore } from '../../store/useModelStore'
 import { useApiOrgId } from '../../workspace/useWorkspaceStore'
 import { useUiStore } from '../../store/useUiStore'
-import { useLiveStore } from '../../sim/useLiveStore'
+import { useLiveStore, type SimMode } from '../../sim/useLiveStore'
+import { useViewPrefs } from '../../store/useViewPrefs'
 import { runBatch } from '../../sim/actions'
 import { ChainSection } from './ChainSection'
 import { LiveSection } from './LiveSection'
-import { ResilienceSection } from './ResilienceSection'
+import { Guide } from './Guide'
+import { ResilienceAction, ResilienceSection } from './ResilienceSection'
 import { ResultsSection } from './ResultsSection'
 import { ScenarioSection, SettingsSection } from './ScenarioSection'
 
+/** Connection to the engine as a dot; name, version and model in the tooltip. */
 function EngineStatus() {
   const engine = useSimStore((s) => s.engine)
   const check = useSimStore((s) => s.checkEngine)
 
   if (engine.status === 'online') {
+    const e = engine.info.engine
     return (
-      <span className="sim-status sim-status--online" title={engine.info.engine.model}>
+      <span
+        className="sim-status sim-status--online"
+        title={`Verbunden: ${e.name} ${e.version}${engine.info.server === 'devserver' ? ' (Dev-Server)' : ''}\n${e.model}\nDRZ-Modul Diskrete Simulation (AP 4, #8)`}
+      >
         <span className="dot" style={{ ['--c' as string]: 'var(--status-good)' }} />
-        {engine.info.engine.name} {engine.info.engine.version}
-        {engine.info.server === 'devserver' ? ' · Dev-Server' : ''}
+        <span className="sr-only">verbunden</span>
       </span>
     )
   }
@@ -30,14 +36,13 @@ function EngineStatus() {
     return (
       <button type="button" className="btn btn--small" onClick={() => void check()} title={engine.message}>
         <RefreshCw size={13} aria-hidden="true" />
-        Erneut prüfen
+        Neu verbinden
       </button>
     )
   }
   return (
-    <span className="sim-status">
+    <span className="sim-status" title="verbinde …">
       <LoaderCircle size={13} className="spin" aria-hidden="true" />
-      verbinde …
     </span>
   )
 }
@@ -49,8 +54,8 @@ function OfflineHint() {
     <div className="callout callout--warning" role="status">
       <Unplug size={14} aria-hidden="true" />
       <div>
-        <strong>Simulationsdienst nicht erreichbar.</strong>{' '}
-        {engine.message.startsWith('Simulationsdienst nicht erreichbar') ? '' : `${engine.message} `}Start mit <code>docker compose up</code>.
+        <strong>Simulation nicht erreichbar.</strong>{' '}
+        {engine.message.startsWith('Simulationsdienst nicht erreichbar') ? '' : `${engine.message} `}Lokal: <code>docker compose up</code>.
       </div>
     </div>
   )
@@ -61,14 +66,16 @@ function RunBar() {
   const engine = useSimStore((s) => s.engine)
   const running = useSimStore((s) => s.running)
   const runError = useSimStore((s) => s.runError)
-  const scenarios = useSimStore((s) => s.config.scenarios.length)
+  const scenarios = useSimStore((s) => s.config.scenarios.filter((x) => x.enabled !== false).length)
+  const hasRun = useSimStore((s) => s.runs.length > 0)
+  const setModal = useUiStore((s) => s.setModal)
   const org = useModelStore((s) => s.organization)
   const apiOrg = useApiOrgId()
   const schemaVersion = useModelStore((s) => s.schemaVersion)
 
   const blocked = !build.process
   const offline = engine.status !== 'online'
-  const reason = build.steps.length === 0 ? 'Keine Prozesskette' : blocked ? 'Werte fehlen (Annahmen ausgeschaltet)' : offline ? 'Dienst nicht verbunden' : ''
+  const reason = build.steps.length === 0 ? 'Keine Kette' : blocked ? 'Werte fehlen' : offline ? 'Nicht verbunden' : ''
 
   return (
     <div className="sim-run">
@@ -80,8 +87,14 @@ function RunBar() {
         title={reason || 'Simulation starten'}
       >
         {running ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
-        {running ? 'Simuliere …' : `Simulieren${scenarios > 0 ? ` (Basis + ${scenarios})` : ''}`}
+        {running ? 'Simuliere …' : scenarios > 0 ? `Simulieren · ${scenarios + 1} Varianten` : 'Simulieren'}
       </button>
+      {hasRun && scenarios > 0 && (
+        <button type="button" className="btn" onClick={() => setModal('compare')} title="Varianten nebeneinander">
+          <Columns3 size={14} aria-hidden="true" />
+          Vergleich
+        </button>
+      )}
       {reason && !running && <span className="note">{reason}</span>}
       {runError && (
         <div className="callout callout--error" role="alert">
@@ -101,6 +114,12 @@ function RunBar() {
   )
 }
 
+const MODES: { id: SimMode; label: string; title: string }[] = [
+  { id: 'resilience', label: 'Prüfen', title: 'Schwachstellen und Resilienz-Score' },
+  { id: 'batch', label: 'Durchspielen', title: 'Szenarien rechnen und vergleichen' },
+  { id: 'live', label: 'Live', title: 'Zuschauen und eingreifen' },
+]
+
 export function SimulationPanel() {
   const engine = useSimStore((s) => s.engine.status)
   const check = useSimStore((s) => s.checkEngine)
@@ -108,6 +127,8 @@ export function SimulationPanel() {
   const setOpen = useUiStore((s) => s.setInspectorOpen)
   const mode = useLiveStore((s) => s.mode)
   const setMode = useLiveStore((s) => s.setMode)
+  const expert = useViewPrefs((s) => s.expert)
+  const setExpert = useViewPrefs((s) => s.setExpert)
 
   useEffect(() => {
     if (engine === 'unknown') void check()
@@ -120,28 +141,32 @@ export function SimulationPanel() {
       <div className="inspector">
         <div className="inspector__head">
           <div className="inspector__type-row">
-            <span className="inspector__type">Diskrete Simulation · DRZ-Modul (AP 4, #8)</span>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <div className="sim-title">
+              <span>Simulation</span>
               <EngineStatus />
+            </div>
+            <div className="sim-head-tools">
+              <label className="switch" title="Alle Einstellungen und Kennzahlen zeigen">
+                <input type="checkbox" checked={expert} onChange={(e) => setExpert(e.target.checked)} />
+                <span>Experte</span>
+              </label>
               <button type="button" className="btn btn--icon btn--ghost panel__close" onClick={() => setOpen(false)} aria-label="Schließen">
                 <X size={16} />
               </button>
             </div>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 650 }}>Simulation</div>
           <div className="segmented sim-mode" role="group" aria-label="Art der Simulation">
-            <button type="button" aria-pressed={mode === 'batch'} onClick={() => setMode('batch')}>
-              Auswertung
-            </button>
-            <button type="button" aria-pressed={mode === 'live'} onClick={() => setMode('live')}>
-              Live
-            </button>
-            <button type="button" aria-pressed={mode === 'resilience'} onClick={() => setMode('resilience')}>
-              Resilienz
-            </button>
+            {MODES.map((m) => (
+              <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => setMode(m.id)} title={m.title}>
+                {m.label}
+              </button>
+            ))}
           </div>
+          {mode === 'batch' && <RunBar />}
+          {mode === 'resilience' && <ResilienceAction />}
           <OfflineHint />
         </div>
+        <Guide />
         {mode === 'live' ? (
           <>
             <LiveSection />
@@ -154,13 +179,10 @@ export function SimulationPanel() {
           </>
         ) : (
           <>
-            <ChainSection />
-            <SettingsSection />
             <ScenarioSection />
-            <section className="inspector__section">
-              <RunBar />
-            </section>
             <ResultsSection />
+            <SettingsSection />
+            <ChainSection />
           </>
         )}
       </div>

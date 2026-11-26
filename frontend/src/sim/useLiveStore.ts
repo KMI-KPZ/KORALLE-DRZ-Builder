@@ -161,7 +161,7 @@ export const useLiveStore = create<LiveStore>()((set, get) => {
   }
 
   return {
-    mode: sessionFromUrl() ? 'live' : 'batch',
+    mode: sessionFromUrl() ? 'live' : 'resilience',
     status: 'idle',
     orgId: null,
     sessionId: null,

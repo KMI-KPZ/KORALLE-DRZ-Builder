@@ -67,7 +67,7 @@ export function VersionsModal() {
         </button>
       }
     >
-      <p>Wiederherstellen legt eine neue Version an, es geht nichts verloren.</p>
+      <p>Wiederherstellen legt eine neue Version an. Nichts geht verloren.</p>
       {error && <p className="versions__error">{error}</p>}
       {!versions && !error && <p>Versionen werden geladen …</p>}
       {versions && (

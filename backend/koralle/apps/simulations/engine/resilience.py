@@ -156,11 +156,11 @@ def parse_config(raw: Any, task_ids: set[str] | None = None) -> ResilienceConfig
     targets_raw = raw.get("targets", [])
     targets: list[str] = []
     if not isinstance(targets_raw, list) or not all(isinstance(t, str) for t in targets_raw):
-        c.add(f"{p}.targets", "muss eine Liste von Schritt-IDs sein")
+        c.add(f"{p}.targets", "muss eine Liste von Stations-IDs sein")
     else:
         for i, t in enumerate(targets_raw[:MAX_TARGETS]):
             if task_ids is not None and t not in task_ids:
-                c.add(f"{p}.targets[{i}]", f"unbekannter Schritt {t}")
+                c.add(f"{p}.targets[{i}]", f"unbekannte Station {t}")
             elif t not in targets:
                 targets.append(t)
 
@@ -364,7 +364,7 @@ def structure(graph: ProcessGraph, settings: Settings, cfg: ResilienceConfig = D
         reasons: list[JsonDict] = []
         if s["singlePoint"]:
             risk += 0.45
-            reasons.append({"code": "single_point", "text": "Keine Ausweichroute: fällt der Schritt aus, steht die Linie."})
+            reasons.append({"code": "single_point", "text": "Keine Ausweichroute: fällt sie aus, steht die Linie."})
             if s["capacity"] <= 1:
                 risk += 0.1
                 reasons.append({"code": "single_slot", "text": "Nur ein Platz."})
@@ -377,25 +377,25 @@ def structure(graph: ProcessGraph, settings: Settings, cfg: ResilienceConfig = D
                 reasons.append(
                     {
                         "code": "short_buffer",
-                        "text": f"Puffer überbrücken etwa {_minutes(bridge)} von {_minutes(cfg.disruption_minutes)} Ausfall.",
+                        "text": f"Puffer reichen für {_minutes(bridge)} von {_minutes(cfg.disruption_minutes)} Ausfall.",
                     }
                 )
         load = s["load"]
         if load > 1 + 1e-6:
             risk += 0.5
-            reasons.append({"code": "overloaded", "text": f"Überlastet: braucht {_pct(load)} der Kapazität beim aktuellen Takt."})
+            reasons.append({"code": "overloaded", "text": f"Überlastet: {_pct(load)} Auslastung beim aktuellen Takt."})
         elif s["reserve"] < cfg.reserve_critical:
             risk += 0.4
-            text = "Keine Kapazitätsreserve" if s["reserve"] < 0.005 else f"Kapazitätsreserve nur {_pct(s['reserve'])}"
+            text = "Keine Reserve" if s["reserve"] < 0.005 else f"Reserve nur {_pct(s['reserve'])}"
             reasons.append({"code": "low_reserve", "text": f"{text} (Auslastung {_pct(load)})."})
         elif s["reserve"] < cfg.reserve_warning:
             risk += 0.25
-            reasons.append({"code": "low_reserve", "text": f"Kapazitätsreserve {_pct(s['reserve'])} (Auslastung {_pct(load)})."})
+            reasons.append({"code": "low_reserve", "text": f"Reserve {_pct(s['reserve'])} (Auslastung {_pct(load)})."})
         if s["failChance"] >= cfg.fail_warning:
             risk += min(0.2, s["failChance"] * 2)
             reasons.append({"code": "rework", "text": f"Nacharbeit {_pct(s['failChance'])}."})
         if bottleneck is not None and s["task"] == bottleneck["task"] and load > 0:
-            reasons.append({"code": "bottleneck", "text": "Engpass der Linie (höchste Auslastung)."})
+            reasons.append({"code": "bottleneck", "text": "Engpass der Linie."})
         risk = min(1.0, risk)
         severity = (
             "critical"
@@ -500,7 +500,7 @@ def _component_scores(struct: JsonDict, tests: list[JsonDict], cfg: ResilienceCo
             {
                 "id": "redundancy",
                 "value": sum(parts) / len(parts),
-                "detail": f"{n_spof} von {len(work)} Schritten ohne Ausweichroute",
+                "detail": f"{n_spof} von {len(work)} Stationen ohne Ausweichroute",
             }
         )
         spof = [s for s in work if s["singlePoint"]]
@@ -511,11 +511,11 @@ def _component_scores(struct: JsonDict, tests: list[JsonDict], cfg: ResilienceCo
                 {
                     "id": "buffers",
                     "value": sum(cover) / len(cover),
-                    "detail": f"{bridged} von {len(spof)} kritischen Schritten durch Puffer für {_minutes(cfg.disruption_minutes)} abgesichert",
+                    "detail": f"{bridged} von {len(spof)} kritischen Stationen für {_minutes(cfg.disruption_minutes)} gepuffert",
                 }
             )
         else:
-            out.append({"id": "buffers", "value": 1.0, "detail": "Kein Schritt ohne Ausweichroute"})
+            out.append({"id": "buffers", "value": 1.0, "detail": "Jede Station hat eine Ausweichroute"})
         b = struct["bottleneck"]
         reserve = 1.0 - (b["load"] if b else 0.0)
         out.append(
@@ -538,7 +538,7 @@ def _component_scores(struct: JsonDict, tests: list[JsonDict], cfg: ResilienceCo
             {
                 "id": "recovery",
                 "value": sum(vals) / len(vals),
-                "detail": f"{caught} von {len(tests)} Ausfalltests innerhalb der Beobachtung aufgeholt",
+                "detail": f"{caught} von {len(tests)} Ausfällen aufgeholt",
             }
         )
     for c in out:
@@ -584,10 +584,10 @@ def assess(payload: Any) -> JsonDict:
         while len(targets) > 1 and _work(graph, s.parts, reps) * (len(targets) + 1) > MAX_WORK:
             targets.pop()
         if _work(graph, s.parts, reps) * (len(targets) + 1) > MAX_WORK:
-            notes.append("Ausfalltests übersprungen: Beobachtungszeit oder Takt ergeben zu viele Teile.")
+            notes.append("Ausfalltests übersprungen: zu viele Teile für die Beobachtungszeit.")
             targets = []
         elif reps < cfg.replications:
-            notes.append(f"Ausfalltests mit {reps} statt {cfg.replications} Wiederholungen (Rechenbudget).")
+            notes.append(f"Ausfalltests mit {reps} statt {cfg.replications} Wiederholungen gerechnet.")
         settings = replace(request.settings, replications=reps)
         base_reps: list[ReplicationStats] | None = None
         for t in targets:

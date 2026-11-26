@@ -85,7 +85,7 @@ def _bottlenecks(tasks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], lis
         if first <= 0 or first < second * 1.1:
             names = ", ".join(str(t["label"]) for t in ties[:4]) + (" …" if len(ties) > 4 else "")
             notes.append(
-                f"Ausgeglichen: {len(ties)} Schritte gleich ausgelastet ({round(top * 100)} %), "
+                f"Ausgeglichen: {len(ties)} Stationen gleich ausgelastet ({round(top * 100)} %), "
                 f"kein einzelner Engpass ({names})."
             )
             return [], notes
@@ -101,7 +101,7 @@ def _bottlenecks(tasks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], lis
         share = caused / total_caused if total_caused > 0 else 0.0
         reason = f"Auslastung {round(util * 100)} %"
         if share > 0:
-            reason += f", verursacht {round(share * 100)} % der Blockierzeit vorgelagerter Schritte"
+            reason += f", verursacht {round(share * 100)} % des Rückstaus davor"
         out.append(
             {
                 "task": t["id"],

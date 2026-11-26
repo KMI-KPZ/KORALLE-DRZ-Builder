@@ -18,6 +18,7 @@ import { useApiOrgId, useWorkspaceStore } from '../../workspace/useWorkspaceStor
 import { BacklogChart } from './BacklogChart'
 import { fmtDuration, fmtNumber } from './format'
 import { NumberField } from './ScenarioSection'
+import { useViewPrefs } from '../../store/useViewPrefs'
 
 function useRunContext(): RunContext {
   const { build } = useSim()
@@ -100,21 +101,21 @@ function WeakPointItem({ w, ctx, inChain }: { w: WeakPoint; ctx: RunContext; inC
         <div className="res-weak__actions">
           <button type="button" className="btn btn--small" disabled={busy} onClick={() => void simulateOutage(ctx, id)} title={`Szenario „fällt ${dur} aus“ anlegen und simulieren`}>
             <Timer size={13} aria-hidden="true" />
-            {dur} Ausfall simulieren
+            {dur} Ausfall
           </button>
           <button
             type="button"
             className="btn btn--small"
             disabled={busy}
             onClick={() => void simulateOutage(ctx, id, { compareExtraSlot: true })}
-            title="Ausfall mit und ohne zusätzlichen Platz vergleichen"
+            title="Ausfall mit und ohne zusätzlichen Platz rechnen"
           >
             <GitCompareArrows size={13} aria-hidden="true" />
-            mit Zusatzplatz vergleichen
+            + Platz
           </button>
           <button type="button" className="btn btn--small btn--ghost" onClick={() => void showOutageLive(ctx, id)} title="Im Live-Lauf ausfallen lassen">
             <Radio size={13} aria-hidden="true" />
-            live zeigen
+            Live
           </button>
         </div>
       )}
@@ -131,15 +132,15 @@ function StressTable({ tests }: { tests: StressTest[] }) {
         <table className="sim-table">
           <thead>
             <tr>
-              <th scope="col">Ausfall bei</th>
+              <th scope="col">Station</th>
               <th scope="col" title="Höchster Rückstand gegenüber dem ungestörten Lauf">
-                Rückstand max.
+                Rückstand
               </th>
               <th scope="col" title="Teile, die am Ende der Beobachtung noch fehlen">
-                fehlen am Ende
+                fehlen
               </th>
               <th scope="col" title="Zeit nach dem Ausfall, bis der Rückstand aufgeholt ist">
-                aufgeholt nach
+                aufgeholt
               </th>
             </tr>
           </thead>
@@ -157,7 +158,7 @@ function StressTable({ tests }: { tests: StressTest[] }) {
                   {t.recoveryTime && t.recoveredShare >= 0.5 ? (
                     fmtDuration(t.recoveryTime.mean)
                   ) : (
-                    <span className="sim-delta sim-delta--bad">nicht in {fmtNumber((t.horizon - t.end) / 3600, 0)} h</span>
+                    <span className="sim-delta sim-delta--bad">&gt; {fmtNumber((t.horizon - t.end) / 3600, 0)} h</span>
                   )}
                 </td>
               </tr>
@@ -178,6 +179,7 @@ const WEIGHT_LABELS: Record<ComponentId, string> = {
 }
 
 function Settings() {
+  const expert = useViewPrefs((s) => s.expert)
   const config = useResilienceStore((s) => s.config)
   const set = useResilienceStore((s) => s.setConfig)
   const reset = useResilienceStore((s) => s.resetConfig)
@@ -189,13 +191,19 @@ function Settings() {
       <div className="sim-grid">
         <NumberField id="res-dur" label="Ausfalldauer" unit="min" value={config.disruptionMinutes} min={1} onChange={(v) => set({ disruptionMinutes: Math.max(1, v ?? 120) })} />
         <NumberField id="res-start" label="Ausfall nach" unit="min" value={config.disruptionStartMinutes} min={0} onChange={(v) => set({ disruptionStartMinutes: Math.max(0, v ?? 60) })} />
-        <NumberField id="res-observe" label="Beobachtung danach" unit="h" value={config.observeHours} min={0.5} max={72} onChange={(v) => set({ observeHours: Math.min(72, Math.max(0.5, v ?? 8)) })} />
+        <NumberField id="res-observe" label="Beobachten danach" unit="h" value={config.observeHours} min={0.5} max={72} onChange={(v) => set({ observeHours: Math.min(72, Math.max(0.5, v ?? 8)) })} />
+        {expert && (
+          <>
         <NumberField id="res-tests" label="Ausfalltests" value={config.stressTests} min={0} max={8} step={1} onChange={(v) => set({ stressTests: Math.min(8, Math.max(0, Math.round(v ?? 3))) })} />
         <NumberField id="res-reps" label="Wiederholungen" value={config.replications} min={1} max={50} step={1} onChange={(v) => set({ replications: Math.min(50, Math.max(1, Math.round(v ?? 5))) })} />
         <NumberField id="res-target" label="Ziel-Reserve" unit="%" value={pct(config.targetReserve)} min={1} max={100} onChange={(v) => set({ targetReserve: Math.min(1, Math.max(0.01, (v ?? 20) / 100)) })} />
         <NumberField id="res-warn" label="Reserve knapp unter" unit="%" value={pct(config.reserveWarning)} min={0} max={100} onChange={(v) => set({ reserveWarning: Math.min(1, Math.max(config.reserveCritical, (v ?? 15) / 100)) })} />
         <NumberField id="res-crit" label="Reserve kritisch unter" unit="%" value={pct(config.reserveCritical)} min={0} max={100} onChange={(v) => set({ reserveCritical: Math.min(config.reserveWarning, Math.max(0, (v ?? 5) / 100)) })} />
+          </>
+        )}
       </div>
+      {expert && (
+        <>
       <span className="field__label res-settings__group">Gewichte im Score</span>
       <div className="sim-grid sim-grid--4">
         {(Object.keys(WEIGHT_LABELS) as ComponentId[]).map((k) => (
@@ -206,8 +214,10 @@ function Settings() {
         <NumberField id="res-good" label="robust ab" value={config.bands.good} min={0} max={100} onChange={(v) => set({ bands: { ...config.bands, good: Math.min(100, Math.max(config.bands.medium, v ?? 75)) } })} />
         <NumberField id="res-medium" label="mittel ab" value={config.bands.medium} min={0} max={100} onChange={(v) => set({ bands: { ...config.bands, medium: Math.min(config.bands.good, Math.max(0, v ?? 50)) } })} />
       </div>
+        </>
+      )}
       <div className="res-settings__foot">
-        <span className="note">Scores lassen sich nur mit gleichen Einstellungen vergleichen.</span>
+        <span className="note">Scores nur bei gleichen Einstellungen vergleichbar.</span>
         {changed && (
           <button type="button" className="btn btn--small btn--ghost" onClick={reset}>
             <RotateCcw size={12} aria-hidden="true" />
@@ -219,26 +229,59 @@ function Settings() {
   )
 }
 
-export function ResilienceSection() {
+/** Check button with state, in the sticky panel head. */
+export function ResilienceAction() {
   const ctx = useRunContext()
   const { build } = ctx
   const engine = useSimStore((s) => s.engine.status)
   const interarrival = useSimStore((s) => s.config.interarrival)
   const arrival = useSimStore((s) => s.config.arrival)
-  const { status, error, result, fingerprint, config, history } = useResilienceStore()
-  const { run, load, loadHistory } = useResilienceStore.getState()
+  const { status, error, result, fingerprint, config } = useResilienceStore()
+  const run = useResilienceStore((s) => s.run)
+  const stale = result !== null && fingerprint !== fingerprintOf(build.process, interarrival, arrival, config)
+  const running = status === 'running'
+  const canRun = build.process !== null && engine === 'online' && !running
+  const check = () => build.process && void run(ctx.orgId, ctx.schemaVersion, build.process, `${ctx.orgName}: Resilienz`, build.logic)
+  const reason = !build.process ? 'Kette unvollständig' : engine !== 'online' ? 'Nicht verbunden' : ''
+  return (
+    <>
+      <div className="sim-run">
+        <button type="button" className="btn btn--primary sim-run__button" disabled={!canRun} onClick={check}>
+          {running ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <ShieldCheck size={15} aria-hidden="true" />}
+          {running ? 'Prüfe …' : result ? 'Neu prüfen' : 'Schwachstellen prüfen'}
+        </button>
+        {reason && !running && <span className="note">{reason}</span>}
+        {stale && !running && <span className="note">Modell geändert</span>}
+      </div>
+      {error && (
+        <div className="callout callout--error" role="alert">
+          <div>
+            <strong>{error.message}</strong>
+            {error.details.length > 0 && (
+              <ul>
+                {error.details.slice(0, 6).map((d) => (
+                  <li key={d}>{d}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function ResilienceSection() {
+  const ctx = useRunContext()
+  const { build } = ctx
+  const { result, history } = useResilienceStore()
+  const { load, loadHistory } = useResilienceStore.getState()
   const twinId = useWorkspaceStore((s) => s.twin?.id)
 
   useEffect(() => load(ctx.orgId), [ctx.orgId, load])
   useEffect(() => {
     if (twinId) void loadHistory(ctx.orgId, twinId)
   }, [ctx.orgId, twinId, loadHistory])
-
-  const stale = result !== null && fingerprint !== fingerprintOf(build.process, interarrival, arrival, config)
-  const running = status === 'running'
-  const canRun = build.process !== null && engine === 'online' && !running
-  const check = () => build.process && void run(ctx.orgId, ctx.schemaVersion, build.process, `${ctx.orgName}: Resilienz`, build.logic)
-  const reason = !build.process ? 'Prozesskette unvollständig.' : engine !== 'online' ? 'Dienst nicht verbunden.' : ''
 
   return (
     <>
@@ -249,37 +292,10 @@ export function ResilienceSection() {
           </h3>
           {result && <span className="note">{fmtNumber(result.durationMs / 1000, 1)} s</span>}
         </div>
-        <p className="note">
-          Sucht Stationen, deren Ausfall die Linie stoppt, prüft Kapazitätsreserven und Puffer und lässt die kritischsten {config.stressTests > 0 ? `${config.stressTests} Stationen` : 'Stationen'} testweise ausfallen.
-        </p>
-        <div className="sim-run">
-          <button type="button" className="btn btn--primary sim-run__button" disabled={!canRun} onClick={check}>
-            {running ? <LoaderCircle size={15} className="spin" aria-hidden="true" /> : <ShieldCheck size={15} aria-hidden="true" />}
-            {running ? 'Prüfe …' : result ? 'Neu prüfen' : 'Schwachstellen prüfen'}
-          </button>
-          {reason && !running && <span className="note">{reason}</span>}
-          {stale && !running && <span className="note">Modell oder Einstellungen geändert.</span>}
-        </div>
-        {error && (
-          <div className="callout callout--error" role="alert">
-            <div>
-              <strong>{error.message}</strong>
-              {error.details.length > 0 && (
-                <ul>
-                  {error.details.slice(0, 6).map((d) => (
-                    <li key={d}>{d}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        )}
+        {!result && <p className="note">Findet Stationen, deren Ausfall die Linie stoppt, und testet die kritischsten.</p>}
         {result && build.assumedCount > 0 && (
           <div className="callout callout--warning">
-            <span>
-              {build.assumedCount} von {build.steps.length} Schritten mit angenommenen Werten. Reserve, Puffer und Erholung hängen an Zeiten und Kapazitäten, der Score ist
-              daher nur eingeschränkt aussagekräftig.
-            </span>
+            <span>Score mit angenommenen Werten ({build.assumedCount} von {build.steps.length} Stationen), nur eingeschränkt aussagekräftig.</span>
           </div>
         )}
         <ScoreCard />
@@ -297,7 +313,7 @@ export function ResilienceSection() {
             Schwachstellen · {result.weakPoints.length}
           </h3>
           {result.weakPoints.length === 0 ? (
-            <p className="note">Keine Station über den Schwellen.</p>
+            <p className="note">Keine Schwachstelle gefunden.</p>
           ) : (
             <ol className="res-weak-list">
               {result.weakPoints.map((w) => (
@@ -311,7 +327,7 @@ export function ResilienceSection() {
       {result && result.stressTests.length > 0 && (
         <section className="inspector__section" aria-labelledby="res-tests-title">
           <h3 className="section-title" id="res-tests-title">
-            Ausfalltests · je {fmtDuration(result.config.disruptionMinutes * 60)}
+            Ausfalltests · {fmtDuration(result.config.disruptionMinutes * 60)}
           </h3>
           <StressTable tests={result.stressTests} />
         </section>

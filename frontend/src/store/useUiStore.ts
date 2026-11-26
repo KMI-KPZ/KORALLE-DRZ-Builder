@@ -17,7 +17,7 @@ interface UiState {
   paletteOpen: boolean
   inspectorOpen: boolean
   inspectorTab: InspectorTab
-  modal: 'export' | 'import' | 'versions' | null
+  modal: 'export' | 'import' | 'versions' | 'compare' | null
   /** Section drawn on the canvas: everything outside fades out. */
   region: FlowRect | null
   regionDrawing: boolean

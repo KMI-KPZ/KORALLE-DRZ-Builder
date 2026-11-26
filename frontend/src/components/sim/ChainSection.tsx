@@ -5,6 +5,7 @@ import { useSimStore } from '../../sim/useSimStore'
 import { useModelStore } from '../../store/useModelStore'
 import { useUiStore } from '../../store/useUiStore'
 import { TypeIcon } from '../Icon'
+import { useViewPrefs } from '../../store/useViewPrefs'
 
 /** Value from a formula output: read-only here, edited in the inspector tab "Logik". */
 function FormulaCell({ moduleId, name, value }: { moduleId: string; name: string; value: number }) {
@@ -79,10 +80,9 @@ function NumberCell({
   )
 }
 
-function StepRow({ step, selected }: { step: StepParams; selected: boolean }) {
+function StepRow({ step, selected, expert }: { step: StepParams; selected: boolean; expert: boolean }) {
   const select = useModelStore((s) => s.select)
   const props = useModelStore((s) => s.nodes.find((n) => n.id === step.moduleId)?.data.properties)
-  const isBuffer = step.typeId === 'lager'
   const modelTime = typeof props?.simZeit === 'number' ? props.simZeit : undefined
   const modelCap = typeof props?.simKapazitaet === 'number' ? props.simKapazitaet : undefined
   const modelFail = typeof props?.simAusfall === 'number' ? props.simAusfall : undefined
@@ -116,7 +116,7 @@ function StepRow({ step, selected }: { step: StepParams; selected: boolean }) {
         ) : (
         <NumberCell
           id={`${idp}-cap`}
-          label={`Kapazität ${step.label}${isBuffer ? ' (Plätze)' : ''}`}
+          label={`Plätze ${step.label}`}
           value={modelCap}
           assumed={modelCap === undefined ? step.capacity.value : undefined}
           min={1}
@@ -125,13 +125,14 @@ function StepRow({ step, selected }: { step: StepParams; selected: boolean }) {
         />
         )}
       </td>
+      {expert && (
       <td>
         {step.failFormula ? (
           <FormulaCell moduleId={step.moduleId} name={step.failFormula} value={step.failChance * 100} />
         ) : (
         <NumberCell
           id={`${idp}-fail`}
-          label={`Ausfall- / Nacharbeitswahrscheinlichkeit ${step.label} (%)`}
+          label={`Nacharbeit ${step.label} (%)`}
           value={modelFail}
           assumed={modelFail === undefined ? 0 : undefined}
           min={0}
@@ -141,35 +142,38 @@ function StepRow({ step, selected }: { step: StepParams; selected: boolean }) {
         />
         )}
       </td>
+      )}
+      {expert && (
       <td>
         <div className="sim-gw">
           {step.outgoing > 1 && (
             <select
               className="select sim-cell"
               aria-label={`Verzweigung nach ${step.label}`}
-              title="Verzweigung: UND = alle Folgeschritte, XOD = einer"
+              title="Verzweigung: UND = an alle Folgestationen, ODER = an eine"
               value={step.split === 'OR' ? 'XOR' : step.split}
               onChange={(e) => setProperty(step.moduleId, 'simVerzweigung', e.target.value)}
             >
               <option value="AND">↦ UND</option>
-              <option value="XOR">↦ XOD</option>
+              <option value="XOR">↦ ODER</option>
             </select>
           )}
           {step.incoming > 1 && (
             <select
               className="select sim-cell"
               aria-label={`Zusammenführung vor ${step.label}`}
-              title="Zusammenführung: UND = auf alle Zuflüsse warten, XOD = jede Ankunft"
+              title="Zusammenführung: UND = auf alle Zuflüsse warten, ODER = jede Ankunft"
               value={step.join}
               onChange={(e) => setProperty(step.moduleId, 'simZusammenfuehrung', e.target.value)}
             >
               <option value="AND">↤ UND</option>
-              <option value="XOR">↤ XOD</option>
+              <option value="XOR">↤ ODER</option>
             </select>
           )}
           {step.outgoing <= 1 && step.incoming <= 1 && <span className="sim-muted">–</span>}
         </div>
       </td>
+      )}
     </tr>
   )
 }
@@ -178,82 +182,84 @@ export function ChainSection() {
   const { build } = useSim()
   const config = useSimStore((s) => s.config)
   const setConfig = useSimStore((s) => s.setConfig)
+  const expert = useViewPrefs((s) => s.expert)
   const selectedId = useModelStore((s) => s.nodes.find((n) => n.selected)?.id)
   const label = (id: string) => build.candidates.find((c) => c.id === id)?.label ?? id
+  const needsRange = build.warnings.some((w) => w.startsWith('Kein '))
 
   return (
-    <section className="inspector__section" aria-labelledby="sim-chain-title">
-      <div className="inspector__section-head">
+    <details className="inspector__section sim-chain" id="sim-chain" open={build.missingCount > 0 || build.candidates.length === 0 || undefined}>
+      <summary className="inspector__section-head">
         <h3 className="section-title" id="sim-chain-title">
-          Prozesskette
+          Stationen und Werte
         </h3>
         <span className="note">
-          {build.steps.length} Schritte · {build.flows.length} Materialflüsse
+          {build.steps.length} Stationen{build.missingCount > 0 ? ` · ${build.missingCount} geschätzt` : ''}
         </span>
-      </div>
+      </summary>
 
       {build.candidates.length === 0 ? (
         <div className="callout">
           <Info size={14} aria-hidden="true" />
-          <span>
-            Keine Prozessschritte mit Materialfluss.
-          </span>
+          <span>Keine Stationen mit Materialfluss.</span>
         </div>
       ) : (
         <>
-          <div className="sim-range">
-            <label className="field">
-              <span className="field__label">Start</span>
-              <select
-                className="select"
-                value={config.startId ?? ''}
-                onChange={(e) => setConfig({ startId: e.target.value || null })}
-              >
-                <option value="">Automatisch ({build.entry.map(label).join(', ') || '–'})</option>
-                {build.candidates.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <ArrowRight size={14} aria-hidden="true" className="sim-range__arrow" />
-            <label className="field">
-              <span className="field__label">Ende</span>
-              <select className="select" value={config.endId ?? ''} onChange={(e) => setConfig({ endId: e.target.value || null })}>
-                <option value="">Automatisch ({build.exit.map(label).join(', ') || '–'})</option>
-                {build.candidates.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          {(expert || needsRange || config.startId || config.endId) && (
+            <div className="sim-range">
+              <label className="field">
+                <span className="field__label">Start</span>
+                <select className="select" value={config.startId ?? ''} onChange={(e) => setConfig({ startId: e.target.value || null })}>
+                  <option value="">Automatisch ({build.entry.map(label).join(', ') || '–'})</option>
+                  {build.candidates.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <ArrowRight size={14} aria-hidden="true" className="sim-range__arrow" />
+              <label className="field">
+                <span className="field__label">Ende</span>
+                <select className="select" value={config.endId ?? ''} onChange={(e) => setConfig({ endId: e.target.value || null })}>
+                  <option value="">Automatisch ({build.exit.map(label).join(', ') || '–'})</option>
+                  {build.candidates.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
 
           {build.steps.length > 0 && (
             <div className="sim-table-wrap">
               <table className="sim-table sim-table--params">
                 <thead>
                   <tr>
-                    <th scope="col">Schritt</th>
-                    <th scope="col" title="Bearbeitungszeit in Sekunden">
+                    <th scope="col">Station</th>
+                    <th scope="col" title="Bearbeitungszeit je Teil in Sekunden">
                       Zeit s
                     </th>
-                    <th scope="col" title="Kapazität: Teile gleichzeitig">
-                      Kap.
+                    <th scope="col" title="Teile gleichzeitig (bei Puffern: Stellplätze)">
+                      Plätze
                     </th>
-                    <th scope="col" title="Ausfall- / Nacharbeitswahrscheinlichkeit in Prozent">
-                      Ausf. %
-                    </th>
-                    <th scope="col" title="Verzweigung und Zusammenführung">
-                      Gateway
-                    </th>
+                    {expert && (
+                      <th scope="col" title="Anteil der Teile, die nachgearbeitet werden, in Prozent">
+                        Nacharb. %
+                      </th>
+                    )}
+                    {expert && (
+                      <th scope="col" title="Verzweigung und Zusammenführung">
+                        Verzweigung
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
                   {build.steps.map((s) => (
-                    <StepRow key={s.moduleId} step={s} selected={s.moduleId === selectedId} />
+                    <StepRow key={s.moduleId} step={s} selected={s.moduleId === selectedId} expert={expert} />
                   ))}
                 </tbody>
               </table>
@@ -261,23 +267,12 @@ export function ChainSection() {
           )}
 
           <label className="check-row" htmlFor="sim-assume">
-            <input
-              id="sim-assume"
-              type="checkbox"
-              checked={config.useAssumptions}
-              onChange={(e) => setConfig({ useAssumptions: e.target.checked })}
-            />
+            <input id="sim-assume" type="checkbox" checked={config.useAssumptions} onChange={(e) => setConfig({ useAssumptions: e.target.checked })} />
             <span>
-              Fehlende Werte annehmen ({config.assumptions.time} s, Kap. {config.assumptions.capacity}, Puffer{' '}
-              {config.assumptions.bufferCapacity})
+              Fehlendes schätzen ({config.assumptions.time} s, {config.assumptions.capacity} Platz, Puffer {config.assumptions.bufferCapacity})
             </span>
           </label>
-          {build.missingCount > 0 && (
-            <p className="note">
-              {build.missingCount} von {build.steps.length} Schritten ohne Werte.
-              {config.useAssumptions ? '' : ' Ohne Annahmen kein Lauf möglich.'}
-            </p>
-          )}
+          {build.missingCount > 0 && !config.useAssumptions && <p className="note">Ohne Schätzung kein Lauf möglich.</p>}
           {build.warnings.map((w) => (
             <p key={w} className="note">
               {w}
@@ -290,6 +285,6 @@ export function ChainSection() {
           ))}
         </>
       )}
-    </section>
+    </details>
   )
 }

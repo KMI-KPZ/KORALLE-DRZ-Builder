@@ -1,6 +1,7 @@
 import { Panel } from '@xyflow/react'
 import { Activity, Pause, Play, Radio, ShieldCheck, SlidersHorizontal, Users } from 'lucide-react'
 import { useState } from 'react'
+import { useDismiss } from '../useDismiss'
 import { LIVE_KPIS, liveRecovery, useLiveKpiStore, type LiveKpiContext } from '../../sim/liveKpis'
 import { useBufferIds, useSim } from '../../sim/simContext'
 import { useLiveStore } from '../../sim/useLiveStore'
@@ -18,6 +19,7 @@ function LiveKpiTiles() {
   const toggle = useLiveKpiStore((s) => s.toggle)
   const bufferIds = useBufferIds()
   const [menu, setMenu] = useState(false)
+  const menuRef = useDismiss<HTMLDivElement>(menu, () => setMenu(false))
   if (!state) return null
   const ctx: LiveKpiContext = { state, bufferIds, recovery: liveRecovery(history, state.changes, state.now), format: FORMAT }
   const tiles = LIVE_KPIS.filter((k) => selected.includes(k.id))
@@ -34,7 +36,7 @@ function LiveKpiTiles() {
           </div>
         )
       })}
-      <div className="kpi-strip__menu">
+      <div className="kpi-strip__menu" ref={menuRef}>
         <button type="button" className="btn btn--small btn--ghost" aria-expanded={menu} aria-label="Kennzahlen wählen" title="Kennzahlen wählen" onClick={() => setMenu(!menu)}>
           <SlidersHorizontal size={13} />
         </button>
@@ -68,7 +70,7 @@ function ResilienceBar() {
               </span>
             </>
           ) : (
-            'Resilienz: noch nicht geprüft'
+            'Resilienz: nicht geprüft'
           )}
         </div>
         <div className="analysis-bar__scale">
@@ -80,7 +82,7 @@ function ResilienceBar() {
               </span>
             ))
           ) : (
-            <span>Prüfung rechts starten</span>
+            <span>rechts „Schwachstellen prüfen“</span>
           )}
         </div>
       </div>
@@ -150,7 +152,7 @@ function BatchBar() {
       <Activity size={16} aria-hidden="true" />
       <div>
         <div className="analysis-bar__title">
-          {scenario ? `Ergebnis: ${scenario.label}` : `Prozesskette: ${build.steps.length} Schritte`}
+          {scenario ? `Ergebnis: ${scenario.label}` : `Kette: ${build.steps.length} Stationen`}
         </div>
         <div className="analysis-bar__scale">
           {scenario ? (
@@ -162,22 +164,22 @@ function BatchBar() {
                 <span className="sim-legend-bar" data-level="high" /> ≥ 90 %
               </span>
               <span className="legend__item">
-                <span className="dot" style={{ ['--c' as string]: 'var(--status-serious)' }} /> Rückstau auf dem Materialfluss
+                <span className="dot" style={{ ['--c' as string]: 'var(--status-serious)' }} /> Rückstau
               </span>
             </>
           ) : (
-            <span>Grau = Annahme</span>
+            <span>grau = geschätzt</span>
           )}
         </div>
       </div>
       {scenarios.length > 1 && (
-        <div className="segmented" role="group" aria-label="Szenario">
+        <select className="select sim-bar__select" aria-label="Szenario auf der Canvas" value={scenario?.id} onChange={(e) => setActiveScenario(e.target.value)}>
           {scenarios.map((s) => (
-            <button key={s.id} type="button" aria-pressed={s.id === scenario?.id} onClick={() => setActiveScenario(s.id)} title={s.label}>
-              {s.label.length > 22 ? `${s.label.slice(0, 21)}…` : s.label}
-            </button>
+            <option key={s.id} value={s.id}>
+              {s.label}
+            </option>
           ))}
-        </div>
+        </select>
       )}
     </Panel>
   )

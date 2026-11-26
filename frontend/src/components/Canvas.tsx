@@ -12,7 +12,7 @@ import {
   type OnConnectEnd,
   type OnNodeDrag,
 } from '@xyflow/react'
-import { useCallback, useEffect, useMemo, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { descendantsOf } from '../model/analysis'
 import { CATEGORY_META, DEPENDENCY_TYPES, findModuleType } from '../model/catalog'
 import { findDrzKind } from '../model/drzCatalog'
@@ -21,6 +21,9 @@ import { DRZ_EDGE_PREFIX, useModelStore } from '../store/useModelStore'
 import { useUiStore } from '../store/useUiStore'
 import { useSim } from '../sim/simContext'
 import { useLiveStore } from '../sim/useLiveStore'
+import { useViewPrefs } from '../store/useViewPrefs'
+import { useApiOrgId } from '../workspace/useWorkspaceStore'
+import { StationMenu, type StationMenuState } from './sim/StationMenu'
 import { AnalysisBar } from './AnalysisBar'
 import { hitColor } from './analysisColors'
 import { DND_DRZ_KIND, DND_TYPE } from './dnd'
@@ -42,6 +45,37 @@ const nodeTypes = { module: ModuleNode, area: AreaNode }
 const edgeTypes = { dependency: DependencyEdge, drz: DrzEdge, aggregate: AggregateEdge }
 
 const PARALLEL_SPACING = 34
+/** Grid of the chain layout in the simulation (columns follow the material flow). */
+const CHAIN_DX = 290
+const CHAIN_DY = 175
+
+/**
+ * Positions for "nur Kette": one column per stage of the flow, stations of a stage stacked and centred.
+ * Long chains wrap into rows, so the stations stay readable when the view fits the chain.
+ */
+const CHAIN_MAX_COLS = 5
+function chainLayout(levels: Map<string, number>, order: string[]): Map<string, { x: number; y: number }> {
+  const cols = new Map<number, string[]>()
+  for (const id of order) {
+    const l = levels.get(id) ?? 0
+    cols.set(l, [...(cols.get(l) ?? []), id])
+  }
+  const stages = [...cols.keys()].sort((a, b) => a - b)
+  const perRow = stages.length > CHAIN_MAX_COLS + 1 ? Math.ceil(stages.length / Math.ceil(stages.length / CHAIN_MAX_COLS)) : stages.length
+  const pos = new Map<string, { x: number; y: number }>()
+  let top = 0
+  for (let r = 0; r * perRow < stages.length; r++) {
+    const row = stages.slice(r * perRow, (r + 1) * perRow)
+    const height = Math.max(...row.map((l) => cols.get(l)!.length))
+    row.forEach((l, c) => {
+      const ids = cols.get(l)!
+      ids.forEach((id, i) => pos.set(id, { x: c * CHAIN_DX, y: top + ((height - 1) / 2 + i - (ids.length - 1) / 2) * CHAIN_DY }))
+    })
+    top += height * CHAIN_DY + 60
+  }
+  return pos
+}
+
 /** Keeps the toolbar (top), legend (bottom) and controls (right) clear of the model. */
 const FIT_PADDING = { top: '68px', right: '48px', bottom: '60px', left: '24px' } as const
 
@@ -65,6 +99,16 @@ export function Canvas() {
   const region = useUiStore((s) => s.region)
   const infoInOverview = useModelStore((s) => s.infoInOverview)
   const { screenToFlowPosition, fitView } = useReactFlow()
+  const chainOnly = useViewPrefs((s) => s.chainOnly) && simView && sim.build.stepIds.size > 0
+  const chainPos = useMemo(
+    () => (chainOnly ? chainLayout(sim.build.levels, sim.build.steps.map((s) => s.moduleId)) : null),
+    [chainOnly, sim.build],
+  )
+  const [stationMenu, setStationMenu] = useState<StationMenuState | null>(null)
+  const closeStationMenu = useCallback(() => setStationMenu(null), [])
+  const orgId = useApiOrgId()
+  const orgName = useModelStore((s) => s.organization.name)
+  const schemaVersion = useModelStore((s) => s.schemaVersion)
 
   // Focus: with one module selected, only it and its direct neighbours stay in full colour.
   const selectedKey = nodes
@@ -115,6 +159,14 @@ export function Canvas() {
   const outside = useCallback((id: string) => inRegion !== null && !inRegion.has(id), [inRegion])
 
   const flowNodes = useMemo<AppNode[]>(() => {
+    if (chainPos) {
+      // Chain view: only stations of the chain, without their halls, laid out along the flow.
+      return nodes.map((n) => {
+        const p = chainPos.get(n.id)
+        if (!p) return n.hidden ? n : { ...n, hidden: true }
+        return { ...n, parentId: undefined, position: p, hidden: false, className: undefined, draggable: false, zIndex: 1 }
+      })
+    }
     return nodes.map((n) => {
       const cat = findModuleType(n.data.typeId)?.category
       const hidden = representative(n.id) !== n.id || (cat ? !categoryLayers[cat] : false)
@@ -129,27 +181,29 @@ export function Canvas() {
         ? n
         : { ...n, hidden, className, zIndex }
     })
-  }, [nodes, categoryLayers, representative, condensed, focus, outside])
+  }, [nodes, categoryLayers, representative, condensed, focus, outside, chainPos])
 
   const flowEdges = useMemo<Edge[]>(() => {
     const pairCount = new Map<string, number>()
     const pairIndex = new Map<string, number>()
     const keyOf = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`)
-    const { bundles, direct: visible } = aggregate(
-      edges.filter((e) => e.data && edgeLayers[e.data.typeId]),
-      nodes,
-      representative,
-      categoryLayers,
-      infoInOverview,
-      analysis ? new Set(Object.keys(analysis.hits).concat(analysis.originId)) : null,
-    )
+    const { bundles, direct: visible } = chainPos
+      ? { bundles: [] as Edge[], direct: edges.filter((e) => e.data && sim.build.flowIds.has(e.id)) }
+      : aggregate(
+          edges.filter((e) => e.data && edgeLayers[e.data.typeId]),
+          nodes,
+          representative,
+          categoryLayers,
+          infoInOverview,
+          analysis ? new Set(Object.keys(analysis.hits).concat(analysis.originId)) : null,
+        )
     for (const e of visible) pairCount.set(keyOf(e.source, e.target), (pairCount.get(keyOf(e.source, e.target)) ?? 0) + 1)
 
     // Edges on the propagation path are recoloured, everything else fades out.
     const pathEdges = new Map<string, string>()
     if (analysis) for (const [, hit] of Object.entries(analysis.hits)) pathEdges.set(hit.viaEdge, hitColor(hit.distance))
     // Simulation view: only the simulated material flows stay; flows with back-pressure are highlighted.
-    // Mean waiting time per part on the flow (fertig, aber der Folgeschritt ist voll).
+    // Mean waiting time per part on the flow (fertig, aber die nächste Station ist voll).
     const blocked = new Map<string, number>()
     const parts = Math.max(1, sim.scenario?.kpis.completed.mean ?? 1)
     const liveFlows = new Map((live?.flows ?? []).map((f) => [f.id, f.blocked]))
@@ -213,7 +267,7 @@ export function Canvas() {
       }
     }
     return result
-  }, [edges, edgeLayers, analysis, showLabels, hoveredEdgeId, showDrzLinks, nodes, simView, sim, live, representative, infoInOverview, categoryLayers, focus, selectedKey, inRegion, outside])
+  }, [edges, edgeLayers, analysis, showLabels, hoveredEdgeId, showDrzLinks, nodes, simView, sim, live, representative, infoInOverview, categoryLayers, focus, selectedKey, inRegion, outside, chainPos])
 
   // Entering the simulation view zooms to the simulated chain.
   const chainKey = simView ? [...sim.build.stepIds].sort().join('|') : ''
@@ -221,7 +275,16 @@ export function Canvas() {
     if (!chainKey) return
     const t = setTimeout(() => fitView({ nodes: chainKey.split('|').map((id) => ({ id })), duration: 450, padding: FIT_PADDING }), 80)
     return () => clearTimeout(t)
-  }, [chainKey, fitView])
+  }, [chainKey, chainOnly, fitView])
+
+  const onNodeContextMenu = useCallback(
+    (e: ReactMouseEvent, node: AppNode) => {
+      if (!sim.build.stepIds.has(node.id)) return
+      e.preventDefault()
+      setStationMenu({ id: node.id, x: e.clientX, y: e.clientY })
+    },
+    [sim.build],
+  )
 
   // Viewport requests from the matrix, lists, import and auto layout.
   useEffect(() => {
@@ -346,6 +409,8 @@ export function Canvas() {
         onEdgeMouseEnter={onEdgeMouseEnter}
         onEdgeMouseLeave={onEdgeMouseLeave}
         onNodeDoubleClick={onNodeDoubleClick}
+        onNodeContextMenu={simView ? onNodeContextMenu : undefined}
+        nodesDraggable={!chainPos}
         onEdgeClick={onEdgeClick}
         connectionMode={ConnectionMode.Loose}
         connectionRadius={28}
@@ -372,6 +437,7 @@ export function Canvas() {
         {simView && live && <TokenLayer />}
       </ReactFlow>
       </CondensedContext.Provider>
+      {stationMenu && <StationMenu menu={stationMenu} ctx={{ build: sim.build, orgId, orgName, schemaVersion }} onClose={closeStationMenu} />}
       <style>{MINIMAP_CSS}</style>
     </div>
   )

@@ -40,6 +40,8 @@ export interface ScenarioDraft {
   id: string
   label: string
   changes: ChangeDraft[]
+  /** Switched off scenarios stay in the list but are not run. */
+  enabled?: boolean
 }
 
 export interface SimConfig {
@@ -70,9 +72,9 @@ export const DEFAULT_CONFIG: SimConfig = {
 
 export const CHANGE_LABELS: Record<ChangeKind, string> = {
   downtime: 'Stillstand',
-  time: 'Bearbeitungszeit',
-  capacity: 'Kapazität',
-  failChance: 'Ausfallrate',
+  time: 'Zeit',
+  capacity: 'Plätze',
+  failChance: 'Nacharbeit',
   param: 'Parameter',
 }
 
@@ -104,6 +106,7 @@ interface SimState {
   addScenario: () => string
   updateScenario: (id: string, patch: Partial<Omit<ScenarioDraft, 'id'>>) => void
   removeScenario: (id: string) => void
+  duplicateScenario: (id: string) => void
   addChange: (scenarioId: string, change: Omit<ChangeDraft, 'id'>) => void
   updateChange: (scenarioId: string, changeId: string, patch: Partial<ChangeDraft>) => void
   removeChange: (scenarioId: string, changeId: string) => void
@@ -149,7 +152,7 @@ export function toScenarios(drafts: ScenarioDraft[], taskIds: Set<string>, logic
   const base: SimScenario = { id: 'base', label: 'Basis', overrides: [] }
   return [
     base,
-    ...drafts.map((d) => {
+    ...drafts.filter((d) => d.enabled !== false).map((d) => {
       const overrides: SimOverride[] = []
       const params: SimParamChange[] = []
       for (const c of d.changes) {
@@ -208,6 +211,14 @@ export const useSimStore = create<SimState>()((set, get) => {
     },
     updateScenario: (id, patch) => patchScenario(id, (s) => ({ ...s, ...patch })),
     removeScenario: (id) => patchConfig((c) => ({ ...c, scenarios: c.scenarios.filter((s) => s.id !== id) })),
+    duplicateScenario: (id) =>
+      patchConfig((c) => {
+        const i = c.scenarios.findIndex((s) => s.id === id)
+        if (i < 0) return c
+        const src = c.scenarios[i]
+        const copy: ScenarioDraft = { ...src, id: newId('s'), label: `${src.label} (Kopie)`, changes: src.changes.map((ch) => ({ ...ch, id: newId('c') })) }
+        return { ...c, scenarios: [...c.scenarios.slice(0, i + 1), copy, ...c.scenarios.slice(i + 1)] }
+      }),
     addChange: (scenarioId, change) =>
       patchScenario(scenarioId, (s) => ({ ...s, changes: [...s.changes, { ...change, id: newId('c') }] })),
     updateChange: (scenarioId, changeId, patch) =>

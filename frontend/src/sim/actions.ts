@@ -63,7 +63,7 @@ function coverDisruption(endMinutes: number) {
   if (sim.config.parts < needed) {
     const parts = Math.min(MAX_PARTS, needed)
     sim.setConfig({ parts })
-    useModelStore.getState().notify(`Teile auf ${parts.toLocaleString('de-DE')} erhöht, damit der Lauf den Ausfall und die Zeit danach abdeckt.`, 'info')
+    useModelStore.getState().notify(`Teile auf ${parts.toLocaleString('de-DE')} erhöht, damit der Lauf den Ausfall abdeckt.`, 'info')
   }
 }
 
@@ -109,4 +109,84 @@ export async function showOutageLive(ctx: RunContext, moduleId: string) {
   await useLiveStore.getState().start(ctx.orgId, request)
   if (!useLiveStore.getState().state) return
   useLiveStore.getState().schedule(change, Math.min(disruptionStartMinutes * 60, LIVE_FILL_SECONDS) || LIVE_FILL_SECONDS)
+}
+
+// ── scenario templates ───────────────────────────────────────────────
+
+type ChangeInput = Parameters<ReturnType<typeof useSimStore.getState>['addChange']>[1]
+
+export interface ScenarioTemplate {
+  id: 'outage' | 'shift' | 'supply' | 'slot' | 'faster'
+  label: string
+  hint: string
+  /** Changes for the given station; null if the template does not apply. */
+  build: (b: ProcessBuild, moduleId: string) => { label: string; changes: ChangeInput[] } | null
+}
+
+const stepOf = (b: ProcessBuild, id: string) => b.steps.find((s) => s.moduleId === id)
+
+export const SCENARIO_TEMPLATES: ScenarioTemplate[] = [
+  {
+    id: 'outage',
+    label: 'Ausfall',
+    hint: 'Station steht (Dauer wie unter Prüfen eingestellt)',
+    build: (b, id) => {
+      const st = stepOf(b, id)
+      if (!st) return null
+      const { disruptionMinutes: d, disruptionStartMinutes: start } = useResilienceStore.getState().config
+      return { label: `Ausfall ${st.label} ${durationLabel(d)}`, changes: [{ moduleId: id, kind: 'downtime', start, duration: d }] }
+    },
+  },
+  {
+    id: 'shift',
+    label: 'Schichtausfall 8 h',
+    hint: 'Station fehlt eine ganze Schicht',
+    build: (b, id) => {
+      const st = stepOf(b, id)
+      return st ? { label: `Schichtausfall ${st.label}`, changes: [{ moduleId: id, kind: 'downtime', start: 60, duration: 480 }] } : null
+    },
+  },
+  {
+    id: 'supply',
+    label: 'Lieferverzug 1 h',
+    hint: 'Am Anfang der Kette kommt eine Stunde nichts an',
+    build: (b) =>
+      b.entry.length > 0 ? { label: 'Lieferverzug 1 h', changes: b.entry.map((e) => ({ moduleId: e, kind: 'downtime' as const, start: 60, duration: 60 })) } : null,
+  },
+  {
+    id: 'slot',
+    label: '+1 Platz',
+    hint: 'Ein Platz mehr an der Station',
+    build: (b, id) => {
+      const st = stepOf(b, id)
+      if (!st) return null
+      const cap = (st.capacity.value ?? 1) + 1
+      return { label: `${st.label} mit ${cap} Plätzen`, changes: [{ moduleId: id, kind: 'capacity', value: cap }] }
+    },
+  },
+  {
+    id: 'faster',
+    label: '10 % schneller',
+    hint: 'Bearbeitungszeit der Station −10 %',
+    build: (b, id) => {
+      const st = stepOf(b, id)
+      if (!st || !st.time.value) return null
+      return { label: `${st.label} 10 % schneller`, changes: [{ moduleId: id, kind: 'time', value: Math.round(st.time.value * 0.9 * 10) / 10 }] }
+    },
+  },
+]
+
+/** Adds a scenario from a template (replacing one with the same name); optionally runs right away. */
+export async function applyTemplate(ctx: RunContext, template: ScenarioTemplate, moduleId: string, run = false): Promise<string | null> {
+  const made = template.build(ctx.build, moduleId)
+  if (!made) return null
+  const id = upsertScenario(made.label, made.changes)
+  const downtimes = made.changes.filter((c) => c.kind === 'downtime')
+  if (downtimes.length > 0) coverDisruption(Math.max(...downtimes.map((c) => (c.start ?? 0) + (c.duration ?? 0))))
+  if (run) {
+    useLiveStore.getState().setMode('batch')
+    await runBatch(ctx)
+    useSimStore.getState().setActiveScenario(id)
+  }
+  return id
 }

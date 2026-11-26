@@ -106,7 +106,7 @@ export function Overview() {
                 <span className="bar-row__fill" style={{ display: 'block', width: `${(score / maxScore) * 100}%` }} />
               </span>
               <span className="bar-row__sub">
-                {near} Module ≤ {NEAR_STEPS} Schritte
+                {near} Module ≤ {NEAR_STEPS} Stufen
               </span>
             </button>
           ))}

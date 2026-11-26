@@ -11,7 +11,8 @@ import { useApiOrgId } from '../../workspace/useWorkspaceStore'
 import { fmtClock, fmtDuration, fmtNumber, fmtPercent, utilLevel } from './format'
 import { NumberField } from './ScenarioSection'
 
-const SPEED_LABEL: Record<number, string> = { 1: 'Echtzeit', 10: '10×', 60: '1 min/s', 600: '10 min/s', 3600: '1 h/s' }
+const SPEED_LABEL: Record<number, string> = { 1: '1×', 10: '10×', 60: '60×', 600: '600×', 3600: '3600×' }
+const SPEED_HINT: Record<number, string> = { 1: 'Echtzeit', 10: '10 s pro Sekunde', 60: '1 min pro Sekunde', 600: '10 min pro Sekunde', 3600: '1 h pro Sekunde' }
 
 /** One measure over simulated time, with a hover readout. Single series, so no legend. */
 function Trend({ points, value, label, format, color }: { points: LivePoint[]; value: (p: LivePoint) => number; label: string; format: (v: number) => string; color: string }) {
@@ -59,20 +60,20 @@ function Trend({ points, value, label, format, color }: { points: LivePoint[]; v
 const KIND_LABEL: Record<LiveChangeKind, string> = {
   downtime: 'Stillstand',
   resume: 'Stillstand beenden',
-  capacity: 'Kapazität',
-  time: 'Bearbeitungszeit',
-  failChance: 'Ausfallrate',
-  interarrival: 'Ankunftsabstand',
+  capacity: 'Plätze',
+  time: 'Zeit',
+  failChance: 'Nacharbeit',
+  interarrival: 'Takt',
 }
 
 function describe(c: LiveChangeRecord): string {
   const what = c.label ?? 'Zulauf'
   if (c.kind === 'downtime') return `Stillstand ${what}${c.duration ? ` ${fmtDuration(c.duration)}` : ' bis auf Weiteres'}`
   if (c.kind === 'resume') return `${what} läuft wieder`
-  if (c.kind === 'capacity') return `Kapazität ${what} → ${c.value}`
-  if (c.kind === 'time') return `Bearbeitungszeit ${what} → ${fmtDuration(c.value ?? 0)}`
-  if (c.kind === 'failChance') return `Ausfallrate ${what} → ${fmtNumber((c.value ?? 0) * 100, 1)} %`
-  return `Ankunftsabstand → ${fmtDuration(c.value ?? 0)}`
+  if (c.kind === 'capacity') return `Plätze ${what} → ${c.value}`
+  if (c.kind === 'time') return `Zeit ${what} → ${fmtDuration(c.value ?? 0)}`
+  if (c.kind === 'failChance') return `Nacharbeit ${what} → ${fmtNumber((c.value ?? 0) * 100, 1)} %`
+  return `Takt → ${fmtDuration(c.value ?? 0)}`
 }
 
 function Intervention() {
@@ -109,7 +110,7 @@ function Intervention() {
     <div className="live-intervention">
       <div className="sim-grid">
         <label className="field" htmlFor="live-kind">
-          <span className="field__label">Störung / Änderung</span>
+          <span className="field__label">Eingriff</span>
           <select id="live-kind" className="select" value={kind} onChange={(e) => pickKind(e.target.value as LiveChangeKind)}>
             {(Object.keys(KIND_LABEL) as LiveChangeKind[]).map((k) => (
               <option key={k} value={k}>
@@ -120,7 +121,7 @@ function Intervention() {
         </label>
         {kind !== 'interarrival' && (
           <label className="field" htmlFor="live-task">
-            <span className="field__label">Schritt</span>
+            <span className="field__label">Station</span>
             <select id="live-task" className="select" value={taskId} onChange={(e) => setTask(e.target.value)}>
               {build.steps.map((s) => (
                 <option key={s.moduleId} value={s.moduleId}>
@@ -131,18 +132,18 @@ function Intervention() {
           </label>
         )}
         {kind === 'downtime' && <NumberField id="live-dur" label="Dauer (leer = offen)" unit="min" value={value} min={0} onChange={setValue} />}
-        {kind === 'capacity' && <NumberField id="live-cap" label={`Kapazität (jetzt ${live?.capacity ?? '–'})`} value={value} min={1} step={1} onChange={setValue} />}
+        {kind === 'capacity' && <NumberField id="live-cap" label={`Plätze (jetzt ${live?.capacity ?? '–'})`} value={value} min={1} step={1} onChange={setValue} />}
         {kind === 'time' && <NumberField id="live-time" label={`Zeit (jetzt ${live ? fmtDuration(live.time) : '–'})`} unit="s" value={value} min={0} onChange={setValue} />}
         {kind === 'failChance' && (
-          <NumberField id="live-fail" label={`Ausfallrate (jetzt ${fmtNumber((live?.failChance ?? 0) * 100, 1)} %)`} unit="%" value={value} min={0} max={99} onChange={setValue} />
+          <NumberField id="live-fail" label={`Nacharbeit (jetzt ${fmtNumber((live?.failChance ?? 0) * 100, 1)} %)`} unit="%" value={value} min={0} max={99} onChange={setValue} />
         )}
         {kind === 'interarrival' && (
-          <NumberField id="live-ia" label={`Ankunftsabstand (jetzt ${state ? fmtDuration(state.interarrival) : '–'})`} unit="s" value={value} min={1} onChange={setValue} />
+          <NumberField id="live-ia" label={`Takt (jetzt ${state ? fmtDuration(state.interarrival) : '–'})`} unit="s" value={value} min={1} onChange={setValue} />
         )}
       </div>
       <button type="button" className="btn btn--small" onClick={submit} disabled={!state || (kind !== 'interarrival' && !taskId)}>
         <Zap size={13} aria-hidden="true" />
-        Jetzt einwerfen
+        Anwenden
       </button>
     </div>
   )
@@ -257,7 +258,7 @@ export function LiveSection() {
     if (!url) return
     try {
       await navigator.clipboard.writeText(url)
-      notify('Link kopiert. Wer ihn öffnet, schaut bei diesem Lauf zu und kann eingreifen.', 'success')
+      notify('Link kopiert. Wer ihn öffnet, sieht diesen Lauf und kann eingreifen.', 'success')
     } catch {
       notify(url, 'info')
     }
@@ -318,22 +319,22 @@ export function LiveSection() {
         </div>
         <div className="segmented live-speed" role="group" aria-label="Geschwindigkeit">
           {SPEEDS.map((s) => (
-            <button key={s} type="button" aria-pressed={speed === s} onClick={() => setSpeed(s)}>
+            <button key={s} type="button" aria-pressed={speed === s} onClick={() => setSpeed(s)} title={SPEED_HINT[s]}>
               {SPEED_LABEL[s]}
             </button>
           ))}
         </div>
         <label className="check-row" htmlFor="live-animate">
           <input id="live-animate" type="checkbox" checked={animate} onChange={(e) => setAnimate(e.target.checked)} />
-          Teile animieren
+          Teile zeigen
         </label>
         {state && (state.viewers ?? 0) > 1 && (
           <p className="note live-viewers">
             <Users size={13} aria-hidden="true" /> {state.viewers} schauen zu
           </p>
         )}
-        {unknown > 0 && <p className="note">{unknown} Schritte dieser Sitzung fehlen in deinem Modell.</p>}
-        {behind && <p className="note">Engine kommt bei dieser Geschwindigkeit nicht hinterher.</p>}
+        {unknown > 0 && <p className="note">{unknown} Stationen dieser Sitzung fehlen in deinem Modell.</p>}
+        {behind && <p className="note">Zu schnell, die Simulation kommt nicht hinterher.</p>}
         {error && (
           <div className="callout callout--error" role="alert">
             <span>{error}</span>
@@ -344,33 +345,15 @@ export function LiveSection() {
             )}
           </div>
         )}
-        {!canStart && !state && <p className="note">{build.process ? 'Dienst nicht verbunden.' : 'Prozesskette unvollständig.'}</p>}
+        {!canStart && !state && <p className="note">{build.process ? 'Nicht verbunden.' : 'Kette unvollständig.'}</p>}
       </section>
 
       {state && (
         <>
           <section className="inspector__section" aria-label="Kennzahlen live">
-            <div className="live-kpis">
-              <div>
-                <span className="live-kpi__value">{fmtNumber(state.completed, 0)}</span>
-                <span className="live-kpi__label">fertig</span>
-              </div>
-              <div>
-                <span className="live-kpi__value">{fmtNumber(state.inSystem, 0)}</span>
-                <span className="live-kpi__label">im System{state.entryQueue > 0 ? ` · ${state.entryQueue} vor Start` : ''}</span>
-              </div>
-              <div>
-                <span className="live-kpi__value">{fmtNumber(state.throughputPerHour, 1)}</span>
-                <span className="live-kpi__label">Teile/h (letzte h)</span>
-              </div>
-              <div>
-                <span className="live-kpi__value">{state.leadTime === null ? '–' : fmtDuration(state.leadTime)}</span>
-                <span className="live-kpi__label">Durchlaufzeit</span>
-              </div>
-            </div>
             <Trend points={history} value={(p) => p.throughput} label="Durchsatz (Teile/h)" format={(v) => fmtNumber(v, 1)} color="--cat-prozess" />
             <Trend points={history} value={(p) => p.inSystem} label="Teile im System" format={(v) => fmtNumber(v, 0)} color="--cat-lager" />
-            {state.rejected > 0 && <p className="note">{state.rejected} Ankünfte abgewiesen (Warteschlange vor dem Start voll).</p>}
+            {state.rejected > 0 && <p className="note">{state.rejected} Teile abgewiesen (Warteschlange voll).</p>}
             <RecoveryNote />
           </section>
 

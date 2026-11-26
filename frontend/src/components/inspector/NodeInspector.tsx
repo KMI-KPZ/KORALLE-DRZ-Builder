@@ -169,7 +169,7 @@ function AnalysisResult({ nodeId }: { nodeId: string }) {
                   über {byId.get(hit.from)?.data.label ?? '–'}
                 </span>
               </span>
-              <span className="list-row__value" title="Schritte vom Ursprung">
+              <span className="list-row__value" title="Stufen vom Ursprung">
                 {hit.distance}
               </span>
             </button>
@@ -219,7 +219,7 @@ function GeneralDetails({ node, type }: { node: AppNode; type: ModuleType }) {
               'Keine abhängigen Module.'
             ) : (
               <>
-                Störung erreicht <strong>{impact.near}</strong> {impact.near === 1 ? 'Modul' : 'Module'} (≤ {NEAR_STEPS} Schritte),
+                Störung erreicht <strong>{impact.near}</strong> {impact.near === 1 ? 'Modul' : 'Module'} (≤ {NEAR_STEPS} Stufen),
                 gesamt {impact.total}
               </>
             )}

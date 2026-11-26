@@ -1,7 +1,10 @@
-import { Download, FileCode2, TriangleAlert } from 'lucide-react'
+import { Columns3, Download, FileCode2, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { simulationClient } from '../../sim/client'
-import type { KpiName, ScenarioResult, Stat } from '../../sim/contract'
+import type { ScenarioResult } from '../../sim/contract'
+import { KPI_ROWS, delta, perPart } from './kpi'
+import { useViewPrefs } from '../../store/useViewPrefs'
+import { useUiStore } from '../../store/useUiStore'
 import { useSim } from '../../sim/simContext'
 import { activeRun, useSimStore } from '../../sim/useSimStore'
 import { useModelStore } from '../../store/useModelStore'
@@ -9,57 +12,6 @@ import { useApiOrgId } from '../../workspace/useWorkspaceStore'
 import { TypeIcon } from '../Icon'
 import { BacklogChart } from './BacklogChart'
 import { fmtDuration, fmtNumber, fmtPercent, fmtTime, utilLevel } from './format'
-
-interface KpiRow {
-  key: KpiName
-  label: string
-  hint: string
-  better: 'higher' | 'lower'
-  format: (v: number) => string
-  /** Sum over all parts, shown as mean per completed part. */
-  perPart?: boolean
-}
-
-const KPI_ROWS: KpiRow[] = [
-  {
-    key: 'throughputPerHour',
-    label: 'Ausbringung',
-    hint: 'Teile pro Stunde zwischen dem ersten und dem letzten fertigen Teil',
-    better: 'higher',
-    format: (v) => `${fmtNumber(v, 1)} /h`,
-  },
-  { key: 'leadTime', label: 'Durchlaufzeit Ø', hint: 'Ankunft bis Ende, Mittelwert', better: 'lower', format: fmtDuration },
-  { key: 'leadTimeP95', label: 'Durchlaufzeit P95', hint: '95 % der Teile sind schneller', better: 'lower', format: fmtDuration },
-  { key: 'entryWait', label: '… davon vor dem Start', hint: 'Warten, bevor das Teil in den ersten Schritt kommt (je Teil)', better: 'lower', format: fmtDuration },
-  {
-    key: 'blockedTime',
-    label: '… davon blockiert',
-    hint: 'fertig, aber der Folgeschritt ist voll: Rückstau (je Teil)',
-    better: 'lower',
-    format: fmtDuration,
-    perPart: true,
-  },
-  { key: 'bufferTime', label: '… davon in Puffern', hint: 'Liegezeit in Puffern und Lagern (je Teil)', better: 'lower', format: fmtDuration, perPart: true },
-  { key: 'failures', label: 'Ausfälle / Nacharbeit', hint: 'wiederholte Bearbeitungen', better: 'lower', format: (v) => fmtNumber(v, 1) },
-  { key: 'completed', label: 'Fertige Teile', hint: 'am Ende angekommen', better: 'higher', format: (v) => fmtNumber(v, 1) },
-]
-
-function delta(row: KpiRow, base: Stat, value: Stat): { text: string; tone: 'good' | 'bad' | 'same' } {
-  const d = value.mean - base.mean
-  if (Math.abs(d) <= Math.max(1e-6, Math.abs(base.mean) * 0.005)) return { text: '±0', tone: 'same' }
-  const good = row.better === 'higher' ? d > 0 : d < 0
-  const sign = d > 0 ? '+' : '−'
-  // Relative change when there is a base value, otherwise the absolute difference.
-  const text =
-    Math.abs(base.mean) > 1e-9 ? `${sign}${fmtNumber((Math.abs(d) / Math.abs(base.mean)) * 100, 0)} %` : `${sign}${row.format(Math.abs(d))}`
-  return { text, tone: good ? 'good' : 'bad' }
-}
-
-function perPart(s: ScenarioResult, key: KpiName): Stat {
-  const n = Math.max(1, s.kpis.completed.mean)
-  const v = s.kpis[key]
-  return { mean: v.mean / n, std: 0, min: v.min / n, max: v.max / n, p05: v.p05 / n, p95: v.p95 / n }
-}
 
 /** Formula outputs per scenario (computed by the engine). */
 function LogicTable({ scenarios, aliases }: { scenarios: ScenarioResult[]; aliases: Map<string, string> }) {
@@ -107,6 +59,8 @@ function LogicTable({ scenarios, aliases }: { scenarios: ScenarioResult[]; alias
 
 function KpiTable({ scenarios }: { scenarios: ScenarioResult[] }) {
   const base = scenarios[0]
+  const expert = useViewPrefs((s) => s.expert)
+  const rows = KPI_ROWS.filter((r) => expert || r.simple)
   return (
     <div className="sim-table-wrap">
       <table className="sim-table sim-table--kpi">
@@ -121,7 +75,7 @@ function KpiTable({ scenarios }: { scenarios: ScenarioResult[] }) {
           </tr>
         </thead>
         <tbody>
-          {KPI_ROWS.map((row) => (
+          {rows.map((row) => (
             <tr key={row.key}>
               <th scope="row" title={row.hint}>
                 {row.label}
@@ -153,7 +107,7 @@ function DisruptionRows({ scenarios }: { scenarios: ScenarioResult[] }) {
   const rows: { label: string; hint: string; cell: (s: ScenarioResult) => string | null; bad?: (s: ScenarioResult) => boolean }[] = [
     {
       label: 'Rückstand max.',
-      hint: 'Teile, die dem Basislauf höchstens hinterherhinken',
+      hint: 'höchstens so viele Teile hinter der Basis',
       cell: (s) => (s.disruption ? fmtNumber(s.disruption.peakBacklog.mean, 0) : null),
     },
     {
@@ -164,7 +118,7 @@ function DisruptionRows({ scenarios }: { scenarios: ScenarioResult[] }) {
     },
     {
       label: 'aufgeholt nach',
-      hint: 'Zeit nach dem Stillstand, bis der Rückstand aufgeholt ist',
+      hint: 'Zeit nach dem Stillstand, bis der Rückstand weg ist',
       cell: (s) => {
         const d = s.disruption
         if (!d) return null
@@ -211,14 +165,14 @@ function StepTable({ scenario, isBase }: { scenario: ScenarioResult; isBase: boo
         </colgroup>
         <thead>
           <tr>
-            <th scope="col">Schritt</th>
+            <th scope="col">Station</th>
             <th scope="col" title="Anteil der Zeit, in der die Plätze bearbeiten">
               Auslastung
             </th>
-            <th scope="col" title="Anteil der Zeit, in der fertige Teile auf den Folgeschritt warten">
+            <th scope="col" title="Anteil der Zeit, in der fertige Teile auf die nächste Station warten">
               blockiert
             </th>
-            <th scope="col" title={isBase ? 'Wartezeit je Teil in diesem Schritt (blockiert oder im Puffer)' : 'Wartezeit je Teil gegenüber Basis'}>
+            <th scope="col" title={isBase ? 'Wartezeit je Teil an dieser Station' : 'Wartezeit je Teil gegenüber Basis'}>
               {isBase ? 'Warten Ø' : 'Δ Warten Ø'}
             </th>
           </tr>
@@ -306,6 +260,8 @@ export function ResultsSection() {
   const focusNode = useModelStore((s) => s.select)
   const notify = useModelStore((s) => s.notify)
   const [exporting, setExporting] = useState(false)
+  const expert = useViewPrefs((s) => s.expert)
+  const setModal = useUiStore((s) => s.setModal)
 
   const result = entry?.run.result
   if (!entry || !result || !scenario) return null
@@ -334,30 +290,37 @@ export function ResultsSection() {
           <select className="select sim-run-select" aria-label="Lauf" value={entry.run.id} onChange={(e) => setActiveRun(e.target.value)}>
             {runs.map((r) => (
               <option key={r.run.id} value={r.run.id}>
-                Lauf {fmtTime(r.run.finishedAt)} · {r.run.result?.scenarios.length ?? 0} Szen.
+                {fmtTime(r.run.finishedAt)} · {r.run.result?.scenarios.length ?? 0} Varianten
               </option>
             ))}
           </select>
         ) : (
-          <span className="note">
-            {fmtTime(entry.run.finishedAt)} · {fmtNumber(result.durationMs / 1000, 1)} s Rechenzeit
-          </span>
+          <span className="note">{fmtTime(entry.run.finishedAt)}</span>
         )}
       </div>
       {entry.assumed.length > 0 && (
-        <p className="note">{entry.assumed.length} Schritte mit Annahmen.</p>
+        <p className="note">{entry.assumed.length} Stationen mit geschätzten Werten.</p>
       )}
 
       <KpiTable scenarios={result.scenarios} />
-      <LogicTable scenarios={result.scenarios} aliases={new Map(entry.request.logic?.nodes.map((n) => [n.id, n.alias]) ?? [])} />
+      {expert && <LogicTable scenarios={result.scenarios} aliases={new Map(entry.request.logic?.nodes.map((n) => [n.id, n.alias]) ?? [])} />}
 
       {result.scenarios.length > 1 && (
-        <div className="segmented sim-scenario-switch" role="group" aria-label="Szenario auf der Canvas">
-          {result.scenarios.map((s) => (
-            <button key={s.id} type="button" aria-pressed={s.id === scenario.id} onClick={() => setActiveScenario(s.id)} title={s.label}>
-              {s.label}
-            </button>
-          ))}
+        <div className="sim-results__switch">
+          <label className="field">
+            <span className="field__label">Auf der Canvas</span>
+            <select className="select" value={scenario.id} onChange={(e) => setActiveScenario(e.target.value)}>
+              {result.scenarios.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className="btn" onClick={() => setModal('compare')}>
+            <Columns3 size={14} aria-hidden="true" />
+            Vergleich
+          </button>
         </div>
       )}
 
@@ -366,9 +329,9 @@ export function ResultsSection() {
           {n}
         </p>
       ))}
-      {scenario.bottlenecks.length > 0 && (
+      {scenario.bottlenecks.length > 0 && expert && (
         <div className="sim-bottlenecks">
-          <span className="field__label">Engpässe · {scenario.label}</span>
+          <span className="field__label">Engpässe</span>
           <ol>
             {scenario.bottlenecks.slice(0, 3).map((b) => {
               const label = scenario.tasks.find((t) => t.id === b.task)?.label ?? b.task
@@ -398,6 +361,8 @@ export function ResultsSection() {
         </div>
       ))}
 
+      {expert && (
+      <>
       <div className="sim-actions">
         <button type="button" className="btn btn--small" onClick={() => void exportBpmn()} disabled={exporting} title="BPMN im Format von KORALLE-bpmn-graph-sim">
           <FileCode2 size={13} aria-hidden="true" />
@@ -415,8 +380,10 @@ export function ResultsSection() {
         </button>
       </div>
       <p className="note">
-        {result.engine.name} {result.engine.version} · {result.contract} · {result.settings.replications} Wiederholungen × {result.settings.parts} Teile
+        {result.engine.name} {result.engine.version} · {result.contract} · {result.settings.replications} Wiederholungen × {result.settings.parts} Teile · {fmtNumber(result.durationMs / 1000, 1)} s
       </p>
+      </>
+      )}
     </section>
   )
 }

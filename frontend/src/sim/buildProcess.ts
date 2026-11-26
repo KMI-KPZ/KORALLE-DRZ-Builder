@@ -64,6 +64,8 @@ export interface ProcessBuild {
   candidates: { id: string; label: string }[]
   /** Material flow ids inside the chain. */
   flowIds: Set<string>
+  /** Column of each station in the flow (longest path from the start, loops ignored), for the chain layout. */
+  levels: Map<string, number>
   stepIds: Set<string>
   missingCount: number
   assumedCount: number
@@ -101,7 +103,7 @@ function reach(starts: string[], next: Map<string, string[]>): Set<string> {
  * Order for display: by the longest path from the start (stage in the flow), loops ignored.
  * Also returns the flows that close a loop (`source>target`).
  */
-function flowOrder(starts: string[], succ: Map<string, string[]>, ids: Set<string>): { order: string[]; back: Set<string> } {
+function flowOrder(starts: string[], succ: Map<string, string[]>, ids: Set<string>): { order: string[]; back: Set<string>; level: Map<string, number> } {
   // Depth-first search marks edges that close a loop.
   const back = new Set<string>()
   const state = new Map<string, 1 | 2>()
@@ -143,7 +145,7 @@ function flowOrder(starts: string[], succ: Map<string, string[]>, ids: Set<strin
   }
   const pos = new Map(seq.map((id, i) => [id, i]))
   const order = [...ids].sort((a, b) => (level.get(a) ?? 0) - (level.get(b) ?? 0) || (pos.get(a) ?? 0) - (pos.get(b) ?? 0))
-  return { order, back }
+  return { order, back, level }
 }
 
 export function buildProcess(model: Pick<KoralleModel, 'nodes' | 'edges'>, opts: ScopeOptions): ProcessBuild {
@@ -186,12 +188,12 @@ export function buildProcess(model: Pick<KoralleModel, 'nodes' | 'edges'>, opts:
 
   const isolated = model.nodes.filter((n) => isStep(n.id) && !connected.has(n.id)).length
   if (isolated > 0) {
-    warnings.push(`${isolated} Schritte ohne Materialfluss, nicht simuliert.`)
+    warnings.push(`${isolated} Stationen ohne Materialfluss (nicht in der Kette).`)
   }
-  if (connected.size > 0 && starts.length === 0) warnings.push('Kein Startschritt, bitte Start wählen.')
-  if (connected.size > 0 && ends.length === 0) warnings.push('Kein Endschritt, bitte Ende wählen.')
+  if (connected.size > 0 && starts.length === 0) warnings.push('Kein Start gefunden, bitte Start wählen.')
+  if (connected.size > 0 && ends.length === 0) warnings.push('Kein Ende gefunden, bitte Ende wählen.')
   const outside = [...connected].filter((id) => !stepIds.has(id)).length
-  if (stepIds.size > 0 && outside > 0) warnings.push(`${outside} Schritte außerhalb von Start–Ende.`)
+  if (stepIds.size > 0 && outside > 0) warnings.push(`${outside} Stationen außerhalb von Start bis Ende.`)
 
   const flows = material
     .filter((e) => stepIds.has(e.source) && stepIds.has(e.target))
@@ -219,7 +221,7 @@ export function buildProcess(model: Pick<KoralleModel, 'nodes' | 'edges'>, opts:
   }
 
   const steps: StepParams[] = []
-  const { order, back } = flowOrder(starts, succ, stepIds)
+  const { order, back, level } = flowOrder(starts, succ, stepIds)
   // A step that a loop flows back into (rework) processes every arrival; waiting for all would deadlock.
   const loopTargets = new Set([...back].map((key) => key.split('>')[1]))
   for (const id of order) {
@@ -310,6 +312,7 @@ export function buildProcess(model: Pick<KoralleModel, 'nodes' | 'edges'>, opts:
     exit,
     candidates,
     flowIds: new Set(flows.map((f) => f.id)),
+    levels: level,
     stepIds,
     missingCount,
     assumedCount,

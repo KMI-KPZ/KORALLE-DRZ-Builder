@@ -11,7 +11,7 @@ export function hitInk(distance: number): string {
 }
 
 export const HIT_SCALE = [
-  { label: '1 Schritt', distance: 1 },
-  { label: '2 Schritte', distance: 2 },
-  { label: '3+ Schritte', distance: 3 },
+  { label: '1 Stufe', distance: 1 },
+  { label: '2 Stufen', distance: 2 },
+  { label: '3+ Stufen', distance: 3 },
 ]

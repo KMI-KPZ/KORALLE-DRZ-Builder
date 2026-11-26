@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, TriangleAlert } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Plus, Search, TriangleAlert } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { findModuleType } from '../../model/catalog'
 import { findDrzKind } from '../../model/drzCatalog'
@@ -6,6 +6,13 @@ import type { AppNode } from '../../store/flow'
 import { useModelStore } from '../../store/useModelStore'
 import { useDerived } from '../derivedContext'
 import { TypeIcon } from '../Icon'
+
+type Filter = 'all' | 'assigned' | 'gaps'
+const FILTERS: { id: Filter; label: string; title: string }[] = [
+  { id: 'all', label: 'Alle', title: 'Alle Module' },
+  { id: 'assigned', label: 'Zugeordnet', title: 'Nur Module mit DRZ-Zuordnung' },
+  { id: 'gaps', label: 'Lücken', title: 'Nur Module, bei denen Eingaben fehlen' },
+]
 
 /** Assignment matrix: organisation modules × DRZ modules with readiness per cell. */
 export function DrzMatrix() {
@@ -15,8 +22,10 @@ export function DrzMatrix() {
   const { readiness } = useDerived()
   // Groups without any assignment start collapsed (e.g. 47 workplaces of a line).
   const [toggled, setToggled] = useState<Record<string, boolean>>({})
+  const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useState('')
 
-  const { columns, groups } = useMemo(() => {
+  const { columns, groups: allGroups } = useMemo(() => {
     const byId = new Map(nodes.map((n) => [n.id, n]))
     const columns = nodes
       .filter((n) => n.data.typeId === 'drz')
@@ -49,6 +58,20 @@ export function DrzMatrix() {
     return { columns, groups }
   }, [nodes])
 
+  // Filter rows: search text, only assigned, or only assigned with missing inputs.
+  const q = query.trim().toLowerCase()
+  const hasGap = (row: AppNode) =>
+    row.data.drz.some((id) => {
+      const r = readiness.get(`${row.id}|${id}`)
+      return !(r?.applicable && r.missing.length === 0)
+    })
+  const keep = (row: AppNode) =>
+    (!q || row.data.label.toLowerCase().includes(q)) &&
+    (filter === 'all' || (filter === 'assigned' ? row.data.drz.length > 0 : hasGap(row)))
+  const groups = allGroups.map((g) => ({ ...g, rows: g.rows.filter(keep) })).filter((g) => g.rows.length > 0)
+  const shown = groups.reduce((n, g) => n + g.rows.length, 0)
+  const filtering = filter !== 'all' || q !== ''
+
   const columnStats = columns.map((c) => {
     let total = 0
     let ready = 0
@@ -65,8 +88,20 @@ export function DrzMatrix() {
     <div className="matrix-view">
       <div className="matrix-view__inner">
         <div className="matrix-view__intro">
-          <div>
+          <div className="matrix-tools">
             <h2>DRZ-Matrix</h2>
+            <label className="matrix-search">
+              <Search size={13} aria-hidden="true" />
+              <input className="input" type="search" placeholder="Modul suchen" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Modul suchen" />
+            </label>
+            <div className="segmented" role="group" aria-label="Zeilen">
+              {FILTERS.map((f) => (
+                <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} title={f.title}>
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            {filtering && <span className="note">{shown} Module</span>}
           </div>
           <div className="matrix-legend" aria-label="Legende">
             <span>
@@ -82,26 +117,18 @@ export function DrzMatrix() {
               Eingaben fehlen
             </span>
             <span>
-              <span
-                style={{
-                  width: 20,
-                  height: 20,
-                  borderRadius: 4,
-                  display: 'inline-block',
-                  background: 'repeating-linear-gradient(135deg, transparent 0 5px, var(--surface-3) 5px 6px)',
-                  border: '1px solid var(--border)',
-                }}
-              />
-              passt nicht zum Modultyp
+              <span className="matrix-legend__na" />
+              passt nicht
             </span>
           </div>
         </div>
 
+        {groups.length === 0 && <p className="note">Keine Module für diesen Filter.</p>}
         <div className="matrix-scroll">
           <table className="matrix">
             <thead>
               <tr>
-                <th scope="col">Organisationsmodul</th>
+                <th scope="col">Modul</th>
                 {columns.map((c) => {
                   const kind = findDrzKind(c.data.properties.drzKind)
                   return (
@@ -115,7 +142,7 @@ export function DrzMatrix() {
             </thead>
             <tbody>
               {groups.map((g) => {
-                const open = toggled[g.key] ?? g.rows.some((r) => r.data.drz.length > 0)
+                const open = filtering || (toggled[g.key] ?? g.rows.some((r) => r.data.drz.length > 0))
                 return (
                 <GroupRows
                   key={g.key}
@@ -134,8 +161,8 @@ export function DrzMatrix() {
                       const r = readiness.get(`${row.id}|${c.id}`)
                       const ready = on && r?.applicable && r.missing.length === 0
                       const label = `${row.data.label} × ${c.data.label}`
-                      let title = applicable ? 'Zuordnen' : 'Passt nicht zu diesem Modultyp'
-                      if (on) title = ready ? 'Zugeordnet, alle Eingaben vorhanden' : `Zugeordnet. Fehlt: ${r?.missing.join(', ') || 'passt nicht zum Modultyp'}`
+                      let title = applicable ? 'Klicken zum Zuordnen' : 'Passt nicht zu diesem Modultyp'
+                      if (on) title = ready ? 'Bereit. Klicken zum Entfernen' : `Fehlt: ${r?.missing.join(', ') || 'passt nicht zum Modultyp'}. Klicken zum Entfernen`
                       return (
                         <td key={c.id}>
                           <button
@@ -158,7 +185,9 @@ export function DrzMatrix() {
                                 </span>
                               )
                             ) : applicable ? (
-                              <span className="cell-mark cell-mark--empty" />
+                              <span className="cell-mark cell-mark--empty">
+                                <Plus size={13} />
+                              </span>
                             ) : null}
                           </button>
                         </td>
@@ -171,7 +200,7 @@ export function DrzMatrix() {
             </tbody>
             <tfoot>
               <tr>
-                <th scope="row">Bereit / zugeordnet</th>
+                <th scope="row">Bereit</th>
                 {columnStats.map((s, i) => (
                   <td key={columns[i].id}>
                     {s.ready}/{s.total}

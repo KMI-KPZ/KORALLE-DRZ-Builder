@@ -1,6 +1,8 @@
 import { Panel } from '@xyflow/react'
 import { DEPENDENCY_TYPES } from '../model/catalog'
+import { ListTree } from 'lucide-react'
 import { useModelStore } from '../store/useModelStore'
+import { useViewPrefs } from '../store/useViewPrefs'
 
 export function EdgeSwatch({ colorVar, dash, width }: { colorVar: string; dash: string; width: number }) {
   return (
@@ -19,6 +21,36 @@ export function EdgeSwatch({ colorVar, dash, width }: { colorVar: string; dash: 
 export function Legend() {
   const edgeLayers = useModelStore((s) => s.edgeLayers)
   const showDrzLinks = useModelStore((s) => s.showDrzLinks)
+  const simView = useModelStore((s) => s.view === 'simulation')
+  const chainOnly = useViewPrefs((s) => s.chainOnly)
+  const setChainOnly = useViewPrefs((s) => s.setChainOnly)
+  if (simView) {
+    const material = DEPENDENCY_TYPES.find((t) => t.id === 'material')!
+    return (
+      <Panel position="bottom-left" className="legend" aria-label="Legende">
+        <div className="legend__row">
+          <div className="segmented" role="group" aria-label="Ansicht">
+            <button type="button" aria-pressed={chainOnly} onClick={() => setChainOnly(true)} title="Nur die simulierten Stationen, nach Materialfluss angeordnet">
+              <ListTree size={13} aria-hidden="true" />
+              Nur Kette
+            </button>
+            <button type="button" aria-pressed={!chainOnly} onClick={() => setChainOnly(false)} title="Ganzes Modell, Kette hervorgehoben">
+              Ganzes Modell
+            </button>
+          </div>
+          <span className="legend__item">
+            <EdgeSwatch colorVar={material.colorVar} dash={material.dash} width={material.width} />
+            Materialfluss
+          </span>
+          <span className="legend__item">
+            <EdgeSwatch colorVar="--status-serious" dash="" width={2.4} />
+            Rückstau
+          </span>
+          <span className="legend__item note legend__hint">Rechtsklick auf Station: testen</span>
+        </div>
+      </Panel>
+    )
+  }
   return (
     <Panel position="bottom-left" className="legend" aria-label="Legende der Verbindungen">
       <div className="legend__row">
