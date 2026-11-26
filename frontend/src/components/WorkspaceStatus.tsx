@@ -1,13 +1,15 @@
-import { AlertTriangle, Check, CloudOff, Copy, Eye, FolderOpen, History, Loader2, Lock, RefreshCw, Save, Users } from 'lucide-react'
+import { AlertTriangle, Check, CloudOff, Copy, Eye, FolderOpen, History, Loader2, Lock, PencilLine, RefreshCw, Save, Upload, Users } from 'lucide-react'
+import { summarizeChanges } from '../workspace/versionSummary'
 import { useEffect, useRef, useState } from 'react'
 import { useUiStore } from '../store/useUiStore'
-import { canEditTwin, useWorkspaceStore, type SyncState } from '../workspace/useWorkspaceStore'
+import { canEditTwin, usesDraft, useWorkspaceStore, type SyncState } from '../workspace/useWorkspaceStore'
 
 const LABEL: Record<SyncState, string> = {
   local: 'Lokal',
   loading: 'Lädt …',
   empty: 'Kein Modell',
   saved: 'Gespeichert',
+  draft: 'Entwurf',
   dirty: 'Ungespeichert',
   saving: 'Speichert …',
   conflict: 'Konflikt',
@@ -19,6 +21,7 @@ const LABEL: Record<SyncState, string> = {
 function StatusIcon({ sync }: { sync: SyncState }) {
   const size = 14
   if (sync === 'saved') return <Check size={size} aria-hidden="true" />
+  if (sync === 'draft') return <PencilLine size={size} aria-hidden="true" />
   if (sync === 'saving' || sync === 'loading') return <Loader2 size={size} className="spin" aria-hidden="true" />
   if (sync === 'readonly') return <Eye size={size} aria-hidden="true" />
   if (sync === 'conflict' || sync === 'invalid') return <AlertTriangle size={size} aria-hidden="true" />
@@ -34,6 +37,7 @@ export function WorkspaceStatus() {
   const ws = useWorkspaceStore()
   const setModal = useUiStore((s) => s.setModal)
   const [open, setOpen] = useState(false)
+  const [note, setNote] = useState('')
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -50,6 +54,7 @@ export function WorkspaceStatus() {
     () =>
       useWorkspaceStore.subscribe((state, prev) => {
         if (state.sync !== prev.sync && (state.sync === 'conflict' || state.sync === 'invalid')) setOpen(true)
+        if (state.publishConflict && !prev.publishConflict) setOpen(true)
       }),
     [],
   )
@@ -77,7 +82,7 @@ export function WorkspaceStatus() {
         <StatusIcon sync={ws.sync} />
         <span className="btn__text ws-status__org">{twin?.name ?? 'Kein Modell'}</span>
         {twin && (shared ? <Users size={13} aria-label="geteilt" /> : <Lock size={13} aria-label="privat" />)}
-        <span className="btn__text ws-status__state">{LABEL[ws.sync]}</span>
+        <span className="btn__text ws-status__state">{ws.sync === 'saved' && shared ? 'Veröffentlicht' : LABEL[ws.sync]}</span>
       </button>
       {open && (
         <div className="popover workspace-pop" role="dialog" aria-label="Modell und Organisation">
@@ -113,6 +118,51 @@ export function WorkspaceStatus() {
           ) : null}
 
           {ws.sync === 'readonly' && <p className="workspace-pop__meta">Nur lesen. Änderungen als private Kopie speichern.</p>}
+          {twin && usesDraft(twin) && !ws.draft && ws.sync === 'saved' && (
+            <p className="workspace-pop__meta">Änderungen landen in deinem Entwurf, bis du veröffentlichst.</p>
+          )}
+          {twin && ws.draft && (
+            <div className="workspace-pop__draft">
+              <strong>Entwurf, nicht veröffentlicht</strong>
+              <ul className="versions__changes">
+                {summarizeChanges(ws.draft.changes).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              {ws.draft.outdated && <p className="workspace-pop__msg">Inzwischen wurde Version {twin.revision} veröffentlicht.</p>}
+              {editable ? (
+                <>
+                  <input className="input" placeholder="Notiz zur Version (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Notiz zur Version" />
+                  <div className="workspace-pop__actions">
+                    {ws.publishConflict ? (
+                      <button type="button" className="btn btn--small btn--primary" onClick={() => void ws.publish(note, true).then(() => setNote(''))}>
+                        Trotzdem veröffentlichen
+                      </button>
+                    ) : (
+                      <button type="button" className="btn btn--small btn--primary" onClick={() => void ws.publish(note).then(() => setNote(''))}>
+                        <Upload size={14} aria-hidden="true" />
+                        Veröffentlichen
+                      </button>
+                    )}
+                    <button type="button" className="btn btn--small" onClick={() => void ws.discardDraft()}>
+                      Verwerfen
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="workspace-pop__actions">
+                  <span className="note">Veröffentlichen dürfen Manager.</span>
+                  <button type="button" className="btn btn--small" onClick={() => void ws.createTwin(`${twin.name} (Entwurf)`, 'current')}>
+                    <Copy size={14} aria-hidden="true" />
+                    Als privates Modell
+                  </button>
+                  <button type="button" className="btn btn--small" onClick={() => void ws.discardDraft()}>
+                    Verwerfen
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {ws.message && <p className="workspace-pop__msg">{ws.message}</p>}
 
           <div className="workspace-pop__actions">
@@ -142,7 +192,7 @@ export function WorkspaceStatus() {
                 </button>
               </>
             )}
-            {(ws.sync === 'dirty' || ws.sync === 'error') && editable && (
+            {(ws.sync === 'dirty' || ws.sync === 'error') && (editable || usesDraft(twin)) && (
               <button type="button" className="btn btn--small" onClick={() => void ws.saveNow()}>
                 <Save size={14} aria-hidden="true" />
                 Jetzt speichern

@@ -59,6 +59,7 @@ export function ModelsModal() {
             <span className="models__name">
               {t.name}
               {current && <span className="versions__badge">geöffnet</span>}
+              {t.draft && <span className="versions__badge">Entwurf</span>}
             </span>
           )}
           <span className="note">

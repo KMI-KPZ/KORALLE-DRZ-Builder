@@ -23,6 +23,7 @@ export function RunHistory() {
           {history.map((h) => (
             <option key={h.id} value={h.id}>
               {time(h.createdAt)} · {h.scenarios.length} Varianten
+              {h.twin && h.twinRevision == null ? ' · Entwurf' : h.twinRevision ? ` · V${h.twinRevision}` : ''}
               {h.visibility === 'organization' ? ' · geteilt' : ''}
               {!h.mine && h.createdBy ? ` · ${h.createdBy}` : ''}
             </option>

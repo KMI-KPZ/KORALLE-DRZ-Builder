@@ -3885,3 +3885,21 @@ p.live-viewers {
     flex-wrap: wrap;
   }
 }
+
+.workspace-pop__draft {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-m);
+  background: color-mix(in srgb, var(--status-warning) 12%, var(--surface));
+  font-size: 12.5px;
+}
+
+.workspace-pop__draft .versions__changes {
+  margin: 0;
+}
+
+.workspace-pop__draft .input {
+  height: 28px;
+  font-size: 12.5px;
+}

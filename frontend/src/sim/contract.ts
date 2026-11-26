@@ -100,6 +100,8 @@ export interface SimRequest {
   logic?: SimLogic
   /** Saved twin the request was built from (backend links the run to its revision). */
   twin?: string
+  /** Built from unpublished draft changes: linked to the model, not to a revision. */
+  draft?: boolean
   /** Settings of a resilience check (only for /resilience/). */
   resilience?: Partial<ResilienceConfig>
 }

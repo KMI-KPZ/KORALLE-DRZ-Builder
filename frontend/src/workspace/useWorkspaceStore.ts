@@ -4,15 +4,18 @@ import { createMagnaModel } from '../data/magnaMeerane'
 import { SCHEMA_VERSION } from '../model/jsonld'
 import type { KoralleModel } from '../model/types'
 import { useModelStore } from '../store/useModelStore'
-import { TwinApiError, twinClient, type TwinSummary, type Visibility } from './twinClient'
+import { TwinApiError, twinClient, type DraftInfo, type TwinDetail, type TwinSummary, type Visibility } from './twinClient'
 
 /**
  * Workspace: the organization the user works in, its models, and the sync of the open model.
  *
  * Signed in against the platform backend, the organization comes from the login and an organization can
  * have several models (plants, lines, variants). New models and copies are private to their creator, so
- * trying things out reaches nobody else; sharing makes a model visible to the organization. The open model
- * is saved automatically when the user may change it (validated by Pydantic, every revision kept).
+ * trying things out reaches nobody else; sharing makes a model visible to the organization.
+ *
+ * Private models are saved automatically. Shared models are edited in a personal draft (also saved
+ * automatically, visible only to its author); everybody else keeps seeing the published state until the draft
+ * is published as a new version. Every revision is kept and validated by Pydantic.
  * Without backend login the Builder works locally as before.
  */
 export type SyncState =
@@ -20,6 +23,7 @@ export type SyncState =
   | 'loading'
   | 'empty' // no model the user can see yet
   | 'saved'
+  | 'draft' // own unpublished changes of a shared model, saved
   | 'dirty'
   | 'saving'
   | 'conflict' // someone else saved meanwhile
@@ -38,6 +42,10 @@ interface WorkspaceStore {
   message: string | null
   savedAt: string | null
   savedBy: string | null
+  /** Own unpublished changes of the open shared model. */
+  draft: DraftInfo | null
+  /** Publishing failed because someone published meanwhile. */
+  publishConflict: boolean
   /** Organizations to choose from (member ones first). */
   choices: () => OrgAccess[]
   selectOrg: (slug: string) => Promise<void>
@@ -50,6 +58,8 @@ interface WorkspaceStore {
   shareTwin: (id: string, visibility: Visibility) => Promise<void>
   deleteTwin: (id: string) => Promise<void>
   saveNow: (force?: boolean) => Promise<void>
+  publish: (note?: string, force?: boolean) => Promise<void>
+  discardDraft: () => Promise<void>
   /** Puts an earlier version into the editor and saves it as the newest. */
   restoreVersion: (revision: number) => Promise<void>
 }
@@ -82,6 +92,12 @@ export function canEditTwin(org: OrgAccess | null, twin: TwinSummary | null): bo
   if (twin.canEdit !== undefined) return twin.canEdit
   return org.role === 'ADMIN' || org.role === 'MANAGER'
 }
+
+/** Shared models are edited in drafts (when the backend supports them). */
+export const usesDraft = (twin: TwinSummary | null) => twin?.visibility === 'organization' && twin.draft !== undefined
+
+/** Edits are saved: into the draft of a shared model, or directly into an own model. */
+const autosaves = (org: OrgAccess | null, twin: TwinSummary | null) => usesDraft(twin) || canEditTwin(org, twin)
 
 export const canPublish = (org: OrgAccess | null) => org?.role === 'ADMIN' || org?.role === 'MANAGER'
 
@@ -141,8 +157,8 @@ function applyModel(model: KoralleModel) {
 }
 
 const summaryOf = (t: TwinSummary): TwinSummary => {
-  const { id, name, revision, nodes, updated_at, updated_by, visibility, owner, mine, canEdit, canShare, canDelete } = t
-  return { id, name, revision, nodes, updated_at, updated_by, visibility, owner, mine, canEdit, canShare, canDelete }
+  const { id, name, revision, nodes, updated_at, updated_by, visibility, owner, mine, canEdit, canShare, canDelete, draft } = t
+  return { id, name, revision, nodes, updated_at, updated_by, visibility, owner, mine, canEdit, canShare, canDelete, draft }
 }
 
 export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
@@ -150,20 +166,33 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     set({ sync: err instanceof TwinApiError && err.status === 400 ? 'invalid' : 'error', message: describe(err) })
   }
 
-  /** Puts a loaded model into the editor and makes it the open one. */
-  const open = (detail: TwinSummary & { model: KoralleModel }) => {
+  /** Puts a loaded model into the editor (the own draft, if there is one) and makes it the open one. */
+  const open = async (detail: TwinDetail) => {
     const { org } = get()
-    applyModel(detail.model)
+    const summary = summaryOf(detail)
+    let model = detail.model
+    let draft: DraftInfo | null = null
+    if (usesDraft(summary) && summary.draft) {
+      try {
+        const d = await twinClient.getDraft(org!.slug, detail.id)
+        model = d.model
+        draft = { baseRevision: d.baseRevision, updatedAt: d.updatedAt, outdated: d.outdated, changes: d.changes }
+      } catch {
+        // draft gone meanwhile: show the published state
+      }
+    }
+    applyModel(model)
     store(TWIN_KEY(org!.slug), detail.id)
     setModelParam(detail.id)
-    const summary = summaryOf(detail)
     set({
       twin: summary,
       twins: [summary, ...get().twins.filter((t) => t.id !== detail.id)].sort((a, b) => b.updated_at.localeCompare(a.updated_at)),
-      sync: canEditTwin(org, summary) ? 'saved' : 'readonly',
+      sync: draft ? 'draft' : autosaves(org, summary) ? 'saved' : 'readonly',
+      draft,
+      publishConflict: false,
       message: null,
-      savedAt: detail.updated_at,
-      savedBy: detail.updated_by,
+      savedAt: draft ? draft.updatedAt : detail.updated_at,
+      savedBy: draft ? null : detail.updated_by,
     })
   }
 
@@ -174,7 +203,8 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       twin: get().twin?.id === s.id ? { ...get().twin!, ...s } : get().twin,
     })
     const ws = get()
-    if (ws.twin?.id === s.id && ws.sync !== 'dirty' && ws.sync !== 'saving') set({ sync: canEditTwin(ws.org, ws.twin) ? 'saved' : 'readonly' })
+    if (ws.twin?.id === s.id && ws.sync !== 'dirty' && ws.sync !== 'saving' && ws.sync !== 'draft')
+      set({ sync: autosaves(ws.org, ws.twin) ? 'saved' : 'readonly' })
   }
 
   return {
@@ -185,6 +215,8 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
     message: null,
     savedAt: null,
     savedBy: null,
+    draft: null,
+    publishConflict: false,
 
     choices: () => {
       const orgs = useAuthStore.getState().organizations ?? []
@@ -196,7 +228,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       if (!org) return
       clearTimeout(saveTimer)
       store(ORG_KEY, slug)
-      set({ org, twin: null, twins: [], sync: 'loading', message: null })
+      set({ org, twin: null, twins: [], draft: null, sync: 'loading', message: null })
       await get().reload()
     },
 
@@ -213,7 +245,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
           // Nothing to open: start empty under this organization, never with another organization's model.
           applyModel(emptyModel(org))
           setModelParam(null)
-          set({ twin: null, sync: 'empty' })
+          set({ twin: null, draft: null, sync: 'empty' })
           return
         }
         // Which model: the link, the last one opened here, a shared one, or the newest.
@@ -222,7 +254,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
           wanted.map((id) => twins.find((t) => t.id === id)).find(Boolean) ?? twins.find((t) => t.visibility === 'organization') ?? twins[0]
         const detail = await twinClient.get(org.slug, pick.id)
         if (get().org?.slug !== org.slug) return
-        open(detail)
+        await open(detail)
       } catch (err) {
         set({ sync: 'error', message: describe(err) })
       }
@@ -247,7 +279,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       clearTimeout(saveTimer)
       set({ sync: 'loading', message: null })
       try {
-        open(await twinClient.get(org.slug, id))
+        await open(await twinClient.get(org.slug, id))
       } catch (err) {
         fail(err)
       }
@@ -263,7 +295,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       // The model belongs to this organization, whatever it was started from.
       const model: KoralleModel = { ...content, organization: { ...content.organization, id: org.slug, name: org.name } }
       try {
-        open(await twinClient.create(org.slug, name.trim() || org.name, model))
+        await open(await twinClient.create(org.slug, name.trim() || org.name, model))
       } catch (err) {
         fail(err)
       }
@@ -274,7 +306,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       if (!org) return
       if (get().sync === 'dirty' && get().twin?.id === id) await get().saveNow()
       try {
-        open(await twinClient.duplicate(org.slug, id, name))
+        await open(await twinClient.duplicate(org.slug, id, name))
         useModelStore.getState().notify('Private Kopie angelegt.', 'success')
       } catch (err) {
         fail(err)
@@ -322,13 +354,30 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
 
     saveNow: async (force = false) => {
       const { org, twin, sync } = get()
-      if (!org || !twin || !canEditTwin(org, twin) || inFlight) return
+      if (!org || !twin || !autosaves(org, twin) || inFlight) return
       if (sync === 'conflict' && !force) return
       clearTimeout(saveTimer)
       inFlight = true
       set({ sync: 'saving', message: null })
       const model = useModelStore.getState().getModel()
       const sent = JSON.stringify(model)
+      if (usesDraft(twin)) {
+        // Shared model: the change goes into the own draft, nobody else sees it yet.
+        try {
+          const draft = await twinClient.saveDraft(org.slug, twin.id, model)
+          lastSaved = sent
+          const editedMeanwhile = get().sync === 'dirty'
+          inFlight = false
+          set({ draft, sync: editedMeanwhile ? 'dirty' : 'draft', savedAt: draft.updatedAt, savedBy: null, twin: { ...twin, draft } })
+          if (editedMeanwhile) scheduleSave()
+        } catch (err) {
+          set({ sync: err instanceof TwinApiError && err.status === 400 ? 'invalid' : 'error', message: describe(err) })
+          if (!(err instanceof TwinApiError && err.status === 400)) saveTimer = setTimeout(() => void get().saveNow(), RETRY_MS)
+        } finally {
+          inFlight = false
+        }
+        return
+      }
       try {
         const saved = await twinClient.save(org.slug, twin.id, model, force ? undefined : twin.revision)
         lastSaved = sent
@@ -360,6 +409,37 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       }
     },
 
+    publish: async (note = '', force = false) => {
+      const { org, twin } = get()
+      if (!org || !twin || !get().draft) return
+      if (get().sync === 'dirty') await get().saveNow()
+      set({ sync: 'saving', message: null })
+      try {
+        const published = await twinClient.publish(org.slug, twin.id, { note, force })
+        await open(published)
+        useModelStore.getState().notify(`Veröffentlicht als Version ${published.revision}.`, 'success')
+      } catch (err) {
+        if (err instanceof TwinApiError && err.status === 409) {
+          set({ sync: 'draft', publishConflict: true, message: err.message })
+        } else {
+          set({ sync: 'draft', message: describe(err) })
+        }
+      }
+    },
+
+    discardDraft: async () => {
+      const { org, twin } = get()
+      if (!org || !twin) return
+      clearTimeout(saveTimer)
+      try {
+        await twinClient.discardDraft(org.slug, twin.id)
+        await open(await twinClient.get(org.slug, twin.id))
+        useModelStore.getState().notify('Entwurf verworfen. Rückgängig mit Strg+Z.', 'success')
+      } catch (err) {
+        set({ message: describe(err) })
+      }
+    },
+
     restoreVersion: async (revision) => {
       const { org, twin } = get()
       if (!org || !twin || !canEditTwin(org, twin)) return
@@ -367,7 +447,7 @@ export const useWorkspaceStore = create<WorkspaceStore>()((set, get) => {
       set({ sync: 'saving', message: null })
       try {
         const restored = await twinClient.restore(org.slug, twin.id, revision, twin.revision)
-        open(restored)
+        await open(restored)
         useModelStore.getState().notify(`Version ${revision} wiederhergestellt (gespeichert als Version ${restored.revision}).`, 'success')
       } catch (err) {
         if (err instanceof TwinApiError && err.status === 409) {
@@ -403,7 +483,7 @@ useAuthStore.subscribe((state, prev) => {
   const ws = useWorkspaceStore.getState()
   if (!state.organizations) {
     clearTimeout(saveTimer)
-    useWorkspaceStore.setState({ org: null, twin: null, twins: [], sync: 'local', message: null })
+    useWorkspaceStore.setState({ org: null, twin: null, twins: [], draft: null, sync: 'local', message: null })
     return
   }
   const choices = ws.choices()
@@ -418,10 +498,10 @@ useModelStore.subscribe((state, prev) => {
   if (applying) return
   if (state.nodes === prev.nodes && state.edges === prev.edges && state.organization === prev.organization) return
   const ws = useWorkspaceStore.getState()
-  if (!ws.twin || !canEditTwin(ws.org, ws.twin)) return
+  if (!ws.twin || !autosaves(ws.org, ws.twin)) return
   if (ws.sync === 'conflict' || ws.sync === 'loading') return
   if (snapshot() === lastSaved) {
-    if (ws.sync === 'dirty') useWorkspaceStore.setState({ sync: 'saved' }) // edited back to the saved state
+    if (ws.sync === 'dirty') useWorkspaceStore.setState({ sync: ws.draft ? 'draft' : 'saved' }) // edited back to the saved state
     return
   }
   useWorkspaceStore.setState({ sync: 'dirty' })

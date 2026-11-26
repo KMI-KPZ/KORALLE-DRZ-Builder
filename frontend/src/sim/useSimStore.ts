@@ -355,8 +355,13 @@ export function activeRun(state: Pick<SimState, 'runs' | 'activeRunId'>): RunEnt
   return state.runs.find((r) => r.run.id === state.activeRunId) ?? state.runs[0]
 }
 
-/** Link the run to the saved model when the editor shows exactly what is saved. */
-export function savedTwin(): { twin?: string } {
+/**
+ * Link the run to the open model. A run on unpublished draft changes is marked as such: it belongs to the model
+ * (and is listed with it) but not to a published revision.
+ */
+export function savedTwin(): { twin?: string; draft?: boolean } {
   const ws = useWorkspaceStore.getState()
-  return ws.twin && (ws.sync === 'saved' || ws.sync === 'readonly') ? { twin: ws.twin.id } : {}
+  if (!ws.twin) return {}
+  if (ws.draft || (ws.sync === 'dirty' && ws.twin.visibility === 'organization')) return { twin: ws.twin.id, draft: true }
+  return ws.sync === 'saved' || ws.sync === 'readonly' ? { twin: ws.twin.id } : {}
 }

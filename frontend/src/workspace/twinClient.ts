@@ -15,6 +15,15 @@ export interface Sharing {
   canDelete?: boolean
 }
 
+/** The caller's unpublished changes of a shared model. */
+export interface DraftInfo {
+  baseRevision: number
+  updatedAt: string
+  /** Someone published since the draft started. */
+  outdated: boolean
+  changes: VersionChanges
+}
+
 export interface TwinSummary extends Sharing {
   id: string
   name: string
@@ -22,6 +31,8 @@ export interface TwinSummary extends Sharing {
   nodes?: number
   updated_at: string
   updated_by: string | null
+  /** Own draft of this (shared) model; undefined when the backend has no drafts. */
+  draft?: DraftInfo | null
 }
 
 export interface TwinDetail extends TwinSummary {
@@ -98,6 +109,15 @@ export const twinClient = {
     request<TwinSummary>(`${base(org)}${id}/share/`, { method: 'POST', body: JSON.stringify({ visibility }) }),
   duplicate: (org: string, id: string, name: string) =>
     request<TwinDetail>(`${base(org)}${id}/duplicate/`, { method: 'POST', body: JSON.stringify({ name }) }),
+  getDraft: (org: string, id: string) => request<DraftInfo & { model: KoralleModel }>(`${base(org)}${id}/draft/`),
+  saveDraft: (org: string, id: string, model: KoralleModel) =>
+    request<DraftInfo>(`${base(org)}${id}/draft/`, { method: 'PUT', body: JSON.stringify({ model }) }),
+  discardDraft: async (org: string, id: string) => {
+    const res = await fetch(`${API_BASE}${base(org)}${id}/draft/`, { method: 'DELETE', headers: await authHeaders() })
+    if (!res.ok && res.status !== 204) throw new TwinApiError(res.status, 'http_error', `HTTP ${res.status}`)
+  },
+  publish: (org: string, id: string, opts: { force?: boolean; note?: string } = {}) =>
+    request<TwinDetail>(`${base(org)}${id}/publish/`, { method: 'POST', body: JSON.stringify(opts) }),
   remove: async (org: string, id: string) => {
     const res = await fetch(`${API_BASE}${base(org)}${id}/`, { method: 'DELETE', headers: await authHeaders() })
     if (!res.ok && res.status !== 204) throw new TwinApiError(res.status, 'http_error', `HTTP ${res.status}`)
