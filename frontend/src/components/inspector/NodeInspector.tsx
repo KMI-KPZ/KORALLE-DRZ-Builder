@@ -17,7 +17,6 @@ import { EdgeSwatch } from '../Legend'
 import { PropertyForm } from './fields'
 import { GroessenEditor } from './GroessenEditor'
 import { AssetData } from './AssetData'
-import { useAssetStore } from '../../assets/useAssetStore'
 import { useWorkspaceStore } from '../../workspace/useWorkspaceStore'
 
 export function NodeInspector({ node }: { node: AppNode }) {
@@ -30,11 +29,7 @@ export function NodeInspector({ node }: { node: AppNode }) {
   const isGroup = type.isGroup === true
   // Measurements need the platform: a logged-in organization and a saved model.
   const withData = useWorkspaceStore((s) => s.org !== null && s.twin !== null)
-  const signalCount = useAssetStore((s) => {
-    const a = s.assets[node.id]
-    const sig = a ? s.signals[a.id] : undefined
-    return Array.isArray(sig) ? String(sig.length) : undefined
-  })
+  const links = (node.data.bindings ?? []).filter((b) => b.value).length
 
   const tabs: { id: InspectorTab; label: string; count?: string }[] = []
   if (!isGroup && !isDrz) {
@@ -49,7 +44,7 @@ export function NodeInspector({ node }: { node: AppNode }) {
     const connections =
       (derived.index.incoming.get(node.id)?.length ?? 0) + (derived.index.outgoing.get(node.id)?.length ?? 0)
     tabs.push({ id: 'verbindungen', label: 'Verbindungen', count: String(connections) })
-    if (withData) tabs.push({ id: 'daten', label: 'Daten', count: signalCount })
+    if (withData) tabs.push({ id: 'daten', label: 'Daten', count: links > 0 ? String(links) : undefined })
   }
   const activeTab = tabs.some((t) => t.id === tab) ? tab : 'eigenschaften'
 
@@ -72,7 +67,7 @@ export function NodeInspector({ node }: { node: AppNode }) {
       ) : isGroup ? (
         <>
           <GroupDetails node={node} type={type} />
-          {withData && <AssetData nodeId={node.id} />}
+          {withData && <AssetData node={node} />}
         </>
       ) : (
         <>
@@ -81,7 +76,7 @@ export function NodeInspector({ node }: { node: AppNode }) {
           {activeTab === 'logik' && <LogicEditor node={node} />}
           {activeTab === 'drz' && <DrzAssignments node={node} />}
           {activeTab === 'verbindungen' && <Connections nodeId={node.id} />}
-          {activeTab === 'daten' && <AssetData nodeId={node.id} />}
+          {activeTab === 'daten' && <AssetData node={node} />}
         </>
       )}
     </div>

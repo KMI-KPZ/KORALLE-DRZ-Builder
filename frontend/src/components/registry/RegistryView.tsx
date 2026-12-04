@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { registryClient, type Activation, type Comparison, type Release, type ReleaseKind } from '../../registry/registryClient'
 import { useRegistryStore, type ActivationParts } from '../../registry/useRegistryStore'
 import { canPublish, useWorkspaceStore } from '../../workspace/useWorkspaceStore'
+import { useUiStore } from '../../store/useUiStore'
 import { summarizeChanges, summarizeConfigChanges } from '../../workspace/versionSummary'
 
 const time = (iso: string) => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -440,6 +441,11 @@ export function RegistryView() {
                 </option>
               ))}
             </select>
+          )}
+          {manager && (
+            <button type="button" className="btn btn--small registry-view__sources" onClick={() => useUiStore.getState().setModal('sources')}>
+              Datenquellen
+            </button>
           )}
           {loading && <span className="note">Lädt …</span>}
           {error && <span className="logic-error">{error}</span>}

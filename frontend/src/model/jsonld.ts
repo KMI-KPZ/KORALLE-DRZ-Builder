@@ -1,5 +1,5 @@
 import { findDependencyTypeByClass, findModuleType, findModuleTypeByClass, getDependencyType } from './catalog'
-import type { Criticality, DependencyData, Groesse, KoralleModel, ModelEdge, ModelNode } from './types'
+import type { Criticality, DataBinding, DependencyData, Groesse, KoralleModel, ModelEdge, ModelNode } from './types'
 
 /**
  * JSON-LD serialization of the model.
@@ -63,6 +63,7 @@ export function toJsonLd(model: KoralleModel): JsonObject {
         variables: n.data.groessen.length > 0 ? n.data.groessen : undefined,
         usesDrzModule: n.data.drz.length > 0 ? n.data.drz.map((id) => itemIri(org.id, id)) : undefined,
         provenance: n.data.source || undefined,
+        dataBindings: n.data.bindings && n.data.bindings.length > 0 ? n.data.bindings : undefined,
         layout: n.layout,
       }),
     )
@@ -88,6 +89,14 @@ export function toJsonLd(model: KoralleModel): JsonObject {
     )
   }
   return { '@context': JSONLD_CONTEXT, '@id': `${orgIri(org.id)}:model`, '@graph': graph }
+}
+
+function toBindings(raw: unknown[]): DataBinding[] {
+  return raw.filter(isObject).flatMap((b) =>
+    typeof b.source === 'string'
+      ? [{ source: b.source, scheme: typeof b.scheme === 'string' ? b.scheme : '', value: typeof b.value === 'string' ? b.value : '', ...(typeof b.label === 'string' ? { label: b.label } : {}) }]
+      : [],
+  )
 }
 
 function stripUndefined(obj: JsonObject): JsonObject {
@@ -155,6 +164,7 @@ export function fromJsonLd(doc: unknown): KoralleModel {
           groessen: toGroessen(item.variables),
           drz: Array.isArray(item.usesDrzModule) ? item.usesDrzModule.map((id) => localId(orgId, id)) : [],
           source: typeof item.provenance === 'string' ? item.provenance : undefined,
+          ...(Array.isArray(item.dataBindings) ? { bindings: toBindings(item.dataBindings) } : {}),
         },
       })
       continue

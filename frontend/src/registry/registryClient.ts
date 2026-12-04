@@ -86,6 +86,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     }
     throw new TwinApiError(res.status, body.error?.code ?? 'http_error', body.error?.message ?? body.detail ?? `HTTP ${res.status}`)
   }
+  if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }
 

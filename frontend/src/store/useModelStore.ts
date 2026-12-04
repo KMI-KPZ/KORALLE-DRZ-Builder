@@ -86,6 +86,8 @@ interface ModelState {
   addNode: (typeId: string, absolute: { x: number; y: number }, extra?: Partial<ModuleData>) => string
   reparent: (nodeId: string, parentId: string | null) => void
   updateNodeData: (id: string, patch: Partial<ModuleData>, coalesceKey?: string) => void
+  /** Changes several modules in one undo step (e.g. taking over data link suggestions). */
+  updateNodesData: (patches: Record<string, Partial<ModuleData>>) => void
   updateEdgeData: (id: string, patch: Partial<DependencyData>, coalesceKey?: string) => void
   reverseEdge: (id: string) => void
   deleteNodes: (ids: string[]) => void
@@ -321,6 +323,12 @@ export const useModelStore = create<ModelState>()((set, get) => ({
   updateNodeData: (id, patch, coalesceKey) => {
     get().pushHistory(coalesceKey ?? `node:${id}:${Object.keys(patch).join(',')}`)
     set({ nodes: get().nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)) })
+  },
+
+  updateNodesData: (patches) => {
+    if (Object.keys(patches).length === 0) return
+    get().pushHistory()
+    set({ nodes: get().nodes.map((n) => (patches[n.id] ? { ...n, data: { ...n.data, ...patches[n.id] } } : n)) })
   },
 
   updateEdgeData: (id, patch, coalesceKey) => {

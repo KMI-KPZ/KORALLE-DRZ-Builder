@@ -53,6 +53,17 @@ export interface ModuleData extends Record<string, unknown> {
   drz: string[]
   /** Where the information comes from (document, interview, assumption). */
   source?: string
+  /** Links to data sources of the platform: how a source names this module (or, without value, the source it stands for). */
+  bindings?: DataBinding[]
+}
+
+/** Link of a module to a data source (backend apps.data_sources), e.g. source "Magna OPC", opc / M-AM-60. */
+export interface DataBinding {
+  source: string
+  scheme: string
+  value: string
+  /** Name of the asset in the source, for display. */
+  label?: string
 }
 
 export type DependencyTypeId = 'material' | 'information' | 'control' | 'resource'
