@@ -17,7 +17,7 @@ interface UiState {
   paletteOpen: boolean
   inspectorOpen: boolean
   inspectorTab: InspectorTab
-  modal: 'export' | 'import' | 'versions' | 'compare' | 'models' | 'links' | 'sources' | null
+  modal: 'export' | 'import' | 'versions' | 'compare' | 'models' | 'sources' | null
   /** Options of a station in the simulation (right click or the button on the node), at screen position. */
   stationMenu: { id: string; x: number; y: number } | null
   setStationMenu: (m: UiState['stationMenu']) => void

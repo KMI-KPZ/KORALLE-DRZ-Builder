@@ -4287,22 +4287,6 @@ p.live-viewers {
   gap: 6px;
 }
 
-.links__head {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.links__head .select {
-  width: auto;
-  flex: none;
-}
-
-.links__table tr.is-off {
-  opacity: 0.5;
-}
 
 .registry-view__sources {
   margin-left: auto;

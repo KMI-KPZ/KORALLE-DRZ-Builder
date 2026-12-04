@@ -9,7 +9,6 @@ import { ExportModal, ImportModal, Toast } from './components/Modals'
 import { VersionsModal } from './components/VersionsModal'
 import { CompareView } from './components/sim/CompareView'
 import { ModelsModal } from './components/ModelsModal'
-import { LinksModal } from './components/data/LinksModal'
 import { SourcesModal } from './components/data/SourcesModal'
 import { RegistryView } from './components/registry/RegistryView'
 import { Palette } from './components/Palette'
@@ -125,7 +124,6 @@ export default function App() {
           {modal === 'versions' && <VersionsModal />}
           {modal === 'compare' && <CompareView />}
           {modal === 'models' && <ModelsModal />}
-          {modal === 'links' && <LinksModal />}
           {modal === 'sources' && <SourcesModal />}
           <Toast />
         </SimProvider>

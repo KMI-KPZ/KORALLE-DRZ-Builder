@@ -81,6 +81,6 @@ export const sourcesClient = {
     const q = new URLSearchParams(Object.entries(query).filter(([, v]) => v) as [string, string][]).toString()
     return request<{ results: SourceRef[] }>(`${base(org)}refs/${q ? `?${q}` : ''}`).then((r) => r.results)
   },
-  suggestions: (org: string, body: GraphPart & { node?: string; source?: string }) =>
+  suggestions: (org: string, body: GraphPart & { node: string; source?: string }) =>
     request<{ results: LinkSuggestion[] }>(`${base(org)}suggestions/`, json('POST', body)).then((r) => r.results),
 }

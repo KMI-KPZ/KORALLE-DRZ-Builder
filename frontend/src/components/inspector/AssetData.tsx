@@ -1,4 +1,4 @@
-import { Link2, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { Link2, RefreshCw, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { SeriesPoint, SignalSummary } from '../../assets/assetsClient'
 import { IDENTIFIER_PROPERTIES, nodeRefs, useAssetStore } from '../../assets/useAssetStore'
@@ -334,10 +334,6 @@ export function AssetData({ node }: { node: AppNode }) {
       </section>
       {manager && (
         <section className="inspector__section asset-actions">
-          <button type="button" className="btn btn--small btn--ghost" onClick={() => useUiStore.getState().setModal('links')}>
-            <Sparkles size={13} aria-hidden="true" />
-            Vorschläge für alle Module
-          </button>
           <button type="button" className="btn btn--small btn--ghost" onClick={() => useUiStore.getState().setModal('sources')}>
             Datenquellen
           </button>
