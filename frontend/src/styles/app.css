@@ -1080,9 +1080,9 @@ textarea {
 
 .tabs {
   display: flex;
+  /* Many tabs (up to six in a module) wrap to a second row instead of hiding behind the edge. */
+  flex-wrap: wrap;
   gap: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
   border-bottom: 1px solid var(--border);
   padding: 0 12px;
   position: sticky;
