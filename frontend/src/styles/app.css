@@ -4193,3 +4193,54 @@ p.live-viewers {
   justify-content: space-between;
   gap: 10px;
 }
+
+/* Measurements of a module (inspector tab "Daten") */
+.asset-signals th[scope='row'] {
+  font-weight: 560;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-spark path {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 1.4;
+}
+
+.asset-ids {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.asset-ids__scheme {
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.asset-ids__remove {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.asset-ids__remove:hover {
+  color: var(--status-critical);
+}
+
+.asset-ids__form {
+  display: grid;
+  grid-template-columns: 80px 1fr auto auto;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.asset-ids__form .input {
+  height: 28px;
+  font-size: 12.5px;
+}

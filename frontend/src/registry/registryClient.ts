@@ -72,7 +72,7 @@ export interface Comparison {
   changes: VersionChanges & ConfigChanges
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(await authHeaders()), ...(init.headers ?? {}) },

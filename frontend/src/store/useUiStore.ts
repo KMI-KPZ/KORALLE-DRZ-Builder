@@ -8,7 +8,7 @@ export interface FlowRect {
   h: number
 }
 
-export type InspectorTab = 'eigenschaften' | 'groessen' | 'logik' | 'drz' | 'verbindungen'
+export type InspectorTab = 'eigenschaften' | 'groessen' | 'logik' | 'drz' | 'verbindungen' | 'daten'
 
 /** Ephemeral UI state that is neither part of the model nor of the undo history. */
 interface UiState {

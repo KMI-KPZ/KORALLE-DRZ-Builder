@@ -16,6 +16,9 @@ import { TypeIcon } from '../Icon'
 import { EdgeSwatch } from '../Legend'
 import { PropertyForm } from './fields'
 import { GroessenEditor } from './GroessenEditor'
+import { AssetData } from './AssetData'
+import { useAssetStore } from '../../assets/useAssetStore'
+import { useWorkspaceStore } from '../../workspace/useWorkspaceStore'
 
 export function NodeInspector({ node }: { node: AppNode }) {
   const type = getModuleType(node.data.typeId)
@@ -25,6 +28,13 @@ export function NodeInspector({ node }: { node: AppNode }) {
   const derived = useDerived()
   const isDrz = node.data.typeId === 'drz'
   const isGroup = type.isGroup === true
+  // Measurements need the platform: a logged-in organization and a saved model.
+  const withData = useWorkspaceStore((s) => s.org !== null && s.twin !== null)
+  const signalCount = useAssetStore((s) => {
+    const a = s.assets[node.id]
+    const sig = a ? s.signals[a.id] : undefined
+    return Array.isArray(sig) ? String(sig.length) : undefined
+  })
 
   const tabs: { id: InspectorTab; label: string; count?: string }[] = []
   if (!isGroup && !isDrz) {
@@ -39,6 +49,7 @@ export function NodeInspector({ node }: { node: AppNode }) {
     const connections =
       (derived.index.incoming.get(node.id)?.length ?? 0) + (derived.index.outgoing.get(node.id)?.length ?? 0)
     tabs.push({ id: 'verbindungen', label: 'Verbindungen', count: String(connections) })
+    if (withData) tabs.push({ id: 'daten', label: 'Daten', count: signalCount })
   }
   const activeTab = tabs.some((t) => t.id === tab) ? tab : 'eigenschaften'
 
@@ -59,7 +70,10 @@ export function NodeInspector({ node }: { node: AppNode }) {
       {isDrz ? (
         <DrzModuleDetails node={node} />
       ) : isGroup ? (
-        <GroupDetails node={node} type={type} />
+        <>
+          <GroupDetails node={node} type={type} />
+          {withData && <AssetData nodeId={node.id} />}
+        </>
       ) : (
         <>
           {activeTab === 'eigenschaften' && <GeneralDetails node={node} type={type} />}
@@ -67,6 +81,7 @@ export function NodeInspector({ node }: { node: AppNode }) {
           {activeTab === 'logik' && <LogicEditor node={node} />}
           {activeTab === 'drz' && <DrzAssignments node={node} />}
           {activeTab === 'verbindungen' && <Connections nodeId={node.id} />}
+          {activeTab === 'daten' && <AssetData nodeId={node.id} />}
         </>
       )}
     </div>
